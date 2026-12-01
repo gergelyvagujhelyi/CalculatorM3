@@ -3241,4 +3241,23 @@ class CalculatorViewModelTest {
         tapEquals()
         assertExpression("2039788208119744335864028173990289735680000000000")
     }
+
+    @Test
+    fun exactSpecialValuesOfFunctionsAndPercentStayExact() {
+        // sin 90° = 1, log 1000 = 3 and 10% = 0.1 are exact, so products with them are too.
+        tap("sin", "9", "0", "( )", "×", "4", "0", "!")
+        tapEquals()
+        assertExpression("815915283247897734345611269596115894272000000000")
+        tap("AC", "4", "0", "!", "×", "1", "0", "%")
+        tapEquals()
+        assertExpression("81591528324789773434561126959611589427200000000")
+    }
+
+    @Test
+    fun piAndEAreRoundedValuesNotExactOnes() {
+        // e is stored to 62 digits; e × 10^61 mustn't print those digits as if they were exact.
+        tap("e", "×", "1", "0", "^", "6", "1")
+        tapEquals()
+        assertExpression("27182818284590452353602874713526620000000000000000000000000000")
+    }
 }

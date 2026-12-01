@@ -160,8 +160,12 @@ class ParseStepsTest {
     }
 
     @Test
-    fun `a dangling bold mark before more text is removed`() {
-        assertEquals("42 (approx.)", parse("Problem: 6 × 7\n1. 6 × 7 = 42\n**Answer: 42** (approx.)")!!.answer)
+    fun `only bold marks at the ends of an answer are removed`() {
+        val p = "Problem: 6 × 7\n1. 6 × 7 = 42\n"
+        assertEquals("42", parse(p + "**Answer: 42 **")!!.answer)
+        assertEquals("2**10", parse("Problem: 2 to the 10th\n**Answer: 2**10**")!!.answer)
+        assertEquals("(x+1)** 2", parse("Problem: square it\nAnswer: (x+1)** 2")!!.answer)
+        assertEquals("42", parse(p + "Answer: 42**")!!.answer)
     }
 
     @Test

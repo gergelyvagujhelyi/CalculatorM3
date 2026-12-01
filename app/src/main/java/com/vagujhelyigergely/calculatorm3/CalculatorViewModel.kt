@@ -976,7 +976,8 @@ class CalculatorViewModel(
     // A prefix sign therefore negates a whole power (-2^2 = -4, 2^-2^2 = 2^(-(2^2))) but
     // binds tighter than a product (-2×3 = (-2)×3).
     private sealed class Token {
-        data class Num(val value: BigDecimal) : Token()
+        /** [exact] is false for π and e: they arrive as their rounded decimal digits. */
+        data class Num(val value: BigDecimal, val exact: Boolean = true) : Token()
         data class Op(val op: Char, val precedence: Int, val leftAssoc: Boolean = true) : Token()
         data class UnaryOp(val op: Char) : Token()
         /** Prefix unary sign ('+' or '-'), kept separate from numeric literals. */
@@ -1011,7 +1012,10 @@ class CalculatorViewModel(
                         while (i < expr.length && expr[i].isDigit()) i++
                     }
                     val numStr = expr.substring(start, i)
-                    tokens.add(Token.Num(if (numStr == ".") BigDecimal.ZERO else BigDecimal(numStr)))
+                    tokens.add(Token.Num(
+                        if (numStr == ".") BigDecimal.ZERO else BigDecimal(numStr),
+                        exact = numStr != piPlain && numStr != ePlain
+                    ))
                     continue
                 }
                 c == '(' -> tokens.add(Token.LParen)
@@ -1086,27 +1090,38 @@ class CalculatorViewModel(
 
     /**
      * Stack entry: value + flag indicating it came from % (for consumer-style percent), and
-     * whether the value is exact: typed, or computed from exact values without rounding. Only
-     * exact values are multiplied and raised to powers exactly. A rounded one (√2, 10^40 ÷ 7,
-     * sin 45°) keeps being rounded, so its error cancels instead of showing up: √2 × √2 − 2 = 0.
+     * whether the value is exact: typed (not π or e), or computed from exact values with nothing
+     * rounded off. Only exact values are multiplied and raised to powers exactly. A rounded one
+     * (√2, 10^40 ÷ 7, sin 45°, π) keeps being rounded, so its error cancels instead of showing
+     * up: √2 × √2 − 2 = 0.
+     *
+     * A rounded operation's result counts as exact only when undoing it gives back the input
+     * exactly (√16 = 4 since 4 × 4 = 16; 10 ÷ 4 = 2.5 since 2.5 × 4 = 10). Its digit count can't
+     * tell: BigDecimal.sqrt (API 33+) drops a trailing zero from the rounded √7.
      */
     private data class SVal(val v: BigDecimal, val pct: Boolean = false, val exact: Boolean = true)
 
-    /** [r] computed exactly from [inputs]: exact if they all are. */
-    private fun exactResult(r: BigDecimal, vararg inputs: SVal) = SVal(r, exact = inputs.all { it.exact })
+    /** a × b: exact for exact operands while the product fits [MAX_EXACT_DIGITS], else rounded. */
+    private fun times(a: SVal, b: SVal): SVal =
+        if (a.exact && b.exact && a.v.precision().toLong() + b.v.precision() <= MAX_EXACT_DIGITS)
+            SVal(a.v.multiply(b.v))
+        else SVal(a.v.multiply(b.v, MC), exact = false)
 
-    /**
-     * [r] computed with rounding from [inputs]: still exact if they all are and nothing was
-     * rounded off, which a result shorter than the rounding precision shows (10 ÷ 4 = 2.5).
-     */
-    private fun roundedResult(r: BigDecimal, vararg inputs: SVal) =
-        SVal(r, exact = inputs.all { it.exact } && r.precision() < MC.precision)
+    /** a ÷ b (b ≠ 0), exact when nothing was rounded off: the quotient times b gives a back. */
+    private fun quotient(a: BigDecimal, b: BigDecimal, inputsExact: Boolean): SVal {
+        if (inputsExact) exactWholeQuotient(a, b)?.let { return SVal(it) }
+        val q = a.divide(b, MC)
+        return SVal(q, exact = inputsExact && q.multiply(b).compareTo(a) == 0)
+    }
+
+    /** sin, cos or tan of a multiple of 90° (or of the π/2 constant): exactly 0, ±1 or an error. */
+    private fun isQuarterTurn(x: BigDecimal) = x.remainder(if (degrees) NINETY else HALF_PI).signum() == 0
 
     private fun evaluatePostfix(tokens: List<Token>): BigDecimal {
         val stack = ArrayDeque<SVal>()
         for (token in tokens) {
             when (token) {
-                is Token.Num -> stack.addLast(SVal(token.value))
+                is Token.Num -> stack.addLast(SVal(token.value, exact = token.exact))
                 is Token.Op -> {
                     if (stack.size < 2) throw ArithmeticException("Insufficient operands")
                     val b = stack.removeLast()
@@ -1114,21 +1129,17 @@ class CalculatorViewModel(
                     val result = when (token.op) {
                         // + and − are exact (bounded by checkedExactAdd) so a small term survives
                         // cancellation of large ones: 10^100 + 1 − 10^100 = 1. The percent
-                        // product itself is still rounded to DECIMAL128, as before.
+                        // product is a product like any other (200 + 10% = 200 + 200 × 0.1).
                         '+', '-' -> {
-                            val term = if (b.pct) roundedResult(a.v.multiply(b.v, MC), a, b) else b
+                            val term = if (b.pct) times(a, b) else b
                             val addend = if (token.op == '-') term.v.negate() else term.v
                             val sum = checkedExactAdd(a.v, addend)
                             SVal(sum, exact = a.exact && term.exact && fitsExactAdd(a.v, addend))
                         }
-                        '*' ->
-                            if (a.exact && b.exact && a.v.precision().toLong() + b.v.precision() <= MAX_EXACT_DIGITS)
-                                exactResult(a.v.multiply(b.v), a, b)
-                            else roundedResult(a.v.multiply(b.v, MC), a, b)
+                        '*' -> times(a, b)
                         '/' -> {
                             if (b.v.compareTo(BigDecimal.ZERO) == 0) throw ArithmeticException("Division by zero")
-                            val whole = if (a.exact && b.exact) exactWholeQuotient(a.v, b.v) else null
-                            if (whole != null) exactResult(whole, a, b) else roundedResult(a.v.divide(b.v, MC), a, b)
+                            quotient(a.v, b.v, a.exact && b.exact)
                         }
                         '^' -> {
                             val bExact = try { b.v.intValueExact() } catch (_: ArithmeticException) { null }
@@ -1140,10 +1151,10 @@ class CalculatorViewModel(
                                 if (bExact < 0 && a.v.signum() == 0) throw ArithmeticException("Division by zero")
                                 try {
                                     val n = Math.abs(bExact)
-                                    val power = if (a.exact && a.v.precision().toLong() * n <= MAX_EXACT_DIGITS)
-                                        exactResult(a.v.pow(n), a, b)
-                                        else roundedResult(a.v.pow(n, MC), a, b)
-                                    if (bExact >= 0) power else roundedResult(BigDecimal.ONE.divide(power.v, MC), power)
+                                    val power = if (a.exact && b.exact && a.v.precision().toLong() * n <= MAX_EXACT_DIGITS)
+                                        SVal(a.v.pow(n))
+                                        else SVal(a.v.pow(n, MC), exact = false)
+                                    if (bExact >= 0) power else quotient(BigDecimal.ONE, power.v, power.exact)
                                 } catch (_: ArithmeticException) {
                                     // Exponent of the result overflows BigDecimal's scale range.
                                     throw ArithmeticException(RANGE_LIMIT_MESSAGE)
@@ -1168,19 +1179,21 @@ class CalculatorViewModel(
                     when (token.op) {
                         '√' -> {
                             if (a.v < BigDecimal.ZERO) throw ArithmeticException("Negative sqrt")
-                            stack.addLast(roundedResult(bigSqrt(a.v), a))
+                            val root = bigSqrt(a.v)
+                            stack.addLast(SVal(root, exact = a.exact && root.multiply(root).compareTo(a.v) == 0))
                         }
-                        // Rounded to 50 digits unless the answer is exact (ln 1, sin 90°, log 1000).
-                        'L' -> stack.addLast(roundedResult(bigLn(a.v), a))
-                        'S' -> stack.addLast(roundedResult(trig(a.v, 'S'), a))
-                        'C' -> stack.addLast(roundedResult(trig(a.v, 'C'), a))
-                        'T' -> stack.addLast(roundedResult(trig(a.v, 'T'), a))
-                        'G' -> stack.addLast(roundedResult(bigLog10(a.v), a))
+                        // Rounded to 50 digits unless the answer is exact: ln 1, log 1000, sin 90°.
+                        'L' -> stack.addLast(SVal(bigLn(a.v), exact = a.exact && a.v.compareTo(BigDecimal.ONE) == 0))
+                        'G' -> {
+                            val log = bigLog10(a.v)
+                            stack.addLast(SVal(log, exact = a.exact && a.v.stripTrailingZeros().unscaledValue() == java.math.BigInteger.ONE))
+                        }
+                        'S', 'C', 'T' -> stack.addLast(SVal(trig(a.v, token.op), exact = a.exact && isQuarterTurn(a.v)))
                         '!' -> {
                             val intVal = try { a.v.intValueExact() } catch (_: ArithmeticException) { null }
                             stack.addLast(when {
                                 // Whole numbers: exact.
-                                intVal != null && intVal in 0..MAX_FACTORIAL -> exactResult(factorial(intVal.toLong()), a)
+                                intVal != null && intVal in 0..MAX_FACTORIAL -> SVal(factorial(intVal.toLong()), exact = a.exact)
                                 // Fractions: x! = Γ(x + 1), e.g. 0.5! = √π / 2, good to about 15 digits.
                                 intVal == null && a.v.abs() <= BigDecimal(MAX_FACTORIAL) -> SVal(gammaFactorial(a.v), exact = false)
                                 else -> throw ArithmeticException("Invalid factorial")
@@ -1188,7 +1201,7 @@ class CalculatorViewModel(
                         }
                         '%' -> {
                             // Divide by 100, flag as percent for consumer-style + and -
-                            stack.addLast(roundedResult(a.v.divide(HUNDRED, MC), a).copy(pct = true))
+                            stack.addLast(quotient(a.v, HUNDRED, a.exact).copy(pct = true))
                         }
                         else -> throw ArithmeticException("Unknown operator")
                     }

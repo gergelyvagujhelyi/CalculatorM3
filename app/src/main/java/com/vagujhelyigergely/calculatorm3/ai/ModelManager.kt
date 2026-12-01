@@ -79,14 +79,11 @@ internal object DownloadPolicy {
      */
     fun parseRetryAfterMs(header: String?, nowMs: Long): Long? {
         val value = header?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        // Clamp the seconds before converting: a huge value would overflow Long and wrap to 0.
-        // Digits too many for a Long are just a very long wait (the cap), or a negative one (none).
-        val seconds = value.toLongOrNull() ?: when {
-            value.all { it.isDigit() } -> Long.MAX_VALUE
-            value.startsWith('-') && value.length > 1 && value.drop(1).all { it.isDigit() } -> 0L
-            else -> null
-        }
-        val waitMs = seconds?.let { it.coerceIn(0L, MAX_RETRY_AFTER_MS / 1000) * 1000 } ?: try {
+        // delay-seconds is plain ASCII digits (RFC 9110); anything else, a sign included, isn't
+        // one. Clamp before converting: a huge value would overflow Long and wrap to 0, and
+        // digits too many for a Long are just a very long wait.
+        val seconds = if (value.all { it in '0'..'9' }) value.toLongOrNull() ?: Long.MAX_VALUE else null
+        val waitMs = seconds?.let { it.coerceAtMost(MAX_RETRY_AFTER_MS / 1000) * 1000 } ?: try {
             val format = java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz", java.util.Locale.US)
             format.parse(value)?.time?.minus(nowMs)
         } catch (_: java.text.ParseException) {

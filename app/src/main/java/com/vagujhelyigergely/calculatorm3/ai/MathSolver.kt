@@ -196,19 +196,21 @@ object SolverPrompts {
         val answerIndex = lines.indexOfLast { answerLabel.containsMatchIn(it) }
         if (answerIndex < 0) return null
         // A bold answer ("**Answer: 42**", "Answer: **42**", "__Answer: 42__") keeps no
-        // dangling marks. Balanced bold inside it ("**1/4** or **0.25**") is left for Markdown.
-        var answer = lines[answerIndex].replace(answerLabel, "").trim()
+        // dangling marks. Only marks at the very ends are touched: one inside is bold the
+        // Markdown shows ("**1/4** or **0.25**") or a power ("2**10"), and stays.
+        val line = lines[answerIndex]
+        val label = answerLabel.find(line)?.value.orEmpty()
+        var answer = line.substring(label.length).trim()
         for (mark in listOf("**", "__")) {
             val inner = answer.removeSurrounding(mark)
+            val odd = answer.split(mark).size % 2 == 0
             answer = when {
+                // The label opened bold ("**Answer: 42**"): the closing mark ends the answer.
+                label.split(mark).size % 2 == 0 && answer.endsWith(mark) -> answer.removeSuffix(mark).trim()
+                // Bold around the whole value ("Answer: **42**").
                 inner.length < answer.length && inner.isNotBlank() && mark !in inner -> inner.trim()
-                // An odd number of marks: one is dangling, the closer of a bold label ("42**",
-                // "42** (approx.)": glued to the text before it, then a space or the end) or an
-                // opener at the start. A lone mark inside maths is a power ("2**10"): kept.
-                answer.split(mark).size % 2 == 0 -> {
-                    val at = if (answer.startsWith(mark)) 0 else danglingCloser(mark).find(answer)?.range?.first
-                    if (at == null) answer else answer.removeRange(at, at + mark.length).trim()
-                }
+                odd && answer.endsWith(mark) -> answer.removeSuffix(mark).trim()
+                odd && answer.startsWith(mark) -> answer.removePrefix(mark).trim()
                 else -> answer
             }
         }
@@ -223,8 +225,6 @@ object SolverPrompts {
         val steps = stepLines.joinToString("\n").trim()
         return SolvedSteps(problem, steps, answer, usableAnswer(stepLines, answer))
     }
-
-    private fun danglingCloser(mark: String) = Regex("(?<=\\S)" + Regex.escape(mark) + "(?=\\s|\$)")
 
     private val answerWrappers = Regex("\\\\boxed\\{([^{}]*)\\}")
     private val answerDelimiters = Regex("\\\\[()\\[\\]]|\\$")
