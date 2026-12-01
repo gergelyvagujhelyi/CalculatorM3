@@ -3218,4 +3218,27 @@ class CalculatorViewModelTest {
         tap("+/−")
         assertExpression("-1E+5000")
     }
+
+    @Test
+    fun aRoundedLargeQuotientOrRootIsntTreatedAsExact() {
+        // 10^40 ÷ 7 is rounded but has no fraction digits; multiplying it exactly kept the error.
+        tap("1", "0", "^", "4", "0", "÷", "7", "×", "7", "−", "1", "0", "^", "4", "0")
+        tapEquals()
+        assertExpression("0")
+        tap("AC", "2", "×", "1", "0", "^", "7", "0", "√", "^", "2", "−", "2", "×", "1", "0", "^", "7", "0")
+        assertExpression("√(2×10^70)^2−2×10^70")
+        tapEquals()
+        assertExpression("0")
+    }
+
+    @Test
+    fun exactValuesStayExactThroughMixedOperations() {
+        // √16 and 10 ÷ 4 are exact, so products with them stay exact too.
+        tap("√", "1", "6", "( )", "×", "4", "0", "!")
+        tapEquals()
+        assertExpression("3263661132991590937382445078384463577088000000000")
+        tap("AC", "1", "0", "÷", "4", "×", "4", "0", "!")
+        tapEquals()
+        assertExpression("2039788208119744335864028173990289735680000000000")
+    }
 }

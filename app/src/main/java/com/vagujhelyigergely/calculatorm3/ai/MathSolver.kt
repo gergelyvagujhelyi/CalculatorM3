@@ -202,11 +202,12 @@ object SolverPrompts {
             val inner = answer.removeSurrounding(mark)
             answer = when {
                 inner.length < answer.length && inner.isNotBlank() && mark !in inner -> inner.trim()
-                // An odd number of marks: one is dangling. Usually the closer of a bold label
-                // ("**Answer: 42** (approx.)"), so the first one, unless the answer opens with it.
+                // An odd number of marks: one is dangling, the closer of a bold label ("42**",
+                // "42** (approx.)": glued to the text before it, then a space or the end) or an
+                // opener at the start. A lone mark inside maths is a power ("2**10"): kept.
                 answer.split(mark).size % 2 == 0 -> {
-                    val at = if (answer.startsWith(mark)) answer.lastIndexOf(mark) else answer.indexOf(mark)
-                    answer.removeRange(at, at + mark.length).trim()
+                    val at = if (answer.startsWith(mark)) 0 else danglingCloser(mark).find(answer)?.range?.first
+                    if (at == null) answer else answer.removeRange(at, at + mark.length).trim()
                 }
                 else -> answer
             }
@@ -222,6 +223,8 @@ object SolverPrompts {
         val steps = stepLines.joinToString("\n").trim()
         return SolvedSteps(problem, steps, answer, usableAnswer(stepLines, answer))
     }
+
+    private fun danglingCloser(mark: String) = Regex("(?<=\\S)" + Regex.escape(mark) + "(?=\\s|\$)")
 
     private val answerWrappers = Regex("\\\\boxed\\{([^{}]*)\\}")
     private val answerDelimiters = Regex("\\\\[()\\[\\]]|\\$")
@@ -243,8 +246,10 @@ object SolverPrompts {
      * "1 1/4" would otherwise read as 1, "60 km/h" as 60.
      */
     private fun isWholeNumber(text: String): Boolean =
-        // Compared with the text as extractAnswer reads it, so "−5", "1,234" and "0,5" count.
-        isPlainNumber(text) && extractAnswer(text) == normalizeNumbers(text)
+        // Compared with the text as extractAnswer reads it, so "−5", "1,234" and "0,5" count. Bold
+        // around the number is fine, but "**" inside it is a power: "2**10" isn't 210.
+        isPlainNumber(text) && "**" !in text.removeSurrounding("**") &&
+            extractAnswer(text) == normalizeNumbers(text)
 
     /**
      * No variable, '=' or unit: "x = 5", "5/4" passes here but extractAnswer then rejects the

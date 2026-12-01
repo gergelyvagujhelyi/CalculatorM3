@@ -1084,8 +1084,23 @@ class CalculatorViewModel(
         return output
     }
 
-    /** Stack entry: value + flag indicating it came from % (for consumer-style percent). */
-    private data class SVal(val v: BigDecimal, val pct: Boolean = false)
+    /**
+     * Stack entry: value + flag indicating it came from % (for consumer-style percent), and
+     * whether the value is exact: typed, or computed from exact values without rounding. Only
+     * exact values are multiplied and raised to powers exactly. A rounded one (√2, 10^40 ÷ 7,
+     * sin 45°) keeps being rounded, so its error cancels instead of showing up: √2 × √2 − 2 = 0.
+     */
+    private data class SVal(val v: BigDecimal, val pct: Boolean = false, val exact: Boolean = true)
+
+    /** [r] computed exactly from [inputs]: exact if they all are. */
+    private fun exactResult(r: BigDecimal, vararg inputs: SVal) = SVal(r, exact = inputs.all { it.exact })
+
+    /**
+     * [r] computed with rounding from [inputs]: still exact if they all are and nothing was
+     * rounded off, which a result shorter than the rounding precision shows (10 ÷ 4 = 2.5).
+     */
+    private fun roundedResult(r: BigDecimal, vararg inputs: SVal) =
+        SVal(r, exact = inputs.all { it.exact } && r.precision() < MC.precision)
 
     private fun evaluatePostfix(tokens: List<Token>): BigDecimal {
         val stack = ArrayDeque<SVal>()
@@ -1100,39 +1115,46 @@ class CalculatorViewModel(
                         // + and − are exact (bounded by checkedExactAdd) so a small term survives
                         // cancellation of large ones: 10^100 + 1 − 10^100 = 1. The percent
                         // product itself is still rounded to DECIMAL128, as before.
-                        '+' -> if (b.pct) checkedExactAdd(a.v, a.v.multiply(b.v, MC))
-                               else checkedExactAdd(a.v, b.v)
-                        '-' -> if (b.pct) checkedExactAdd(a.v, a.v.multiply(b.v, MC).negate())
-                               else checkedExactAdd(a.v, b.v.negate())
-                        '*' -> checkedExactMultiply(a.v, b.v)
+                        '+', '-' -> {
+                            val term = if (b.pct) roundedResult(a.v.multiply(b.v, MC), a, b) else b
+                            val addend = if (token.op == '-') term.v.negate() else term.v
+                            val sum = checkedExactAdd(a.v, addend)
+                            SVal(sum, exact = a.exact && term.exact && fitsExactAdd(a.v, addend))
+                        }
+                        '*' ->
+                            if (a.exact && b.exact && a.v.precision().toLong() + b.v.precision() <= MAX_EXACT_DIGITS)
+                                exactResult(a.v.multiply(b.v), a, b)
+                            else roundedResult(a.v.multiply(b.v, MC), a, b)
                         '/' -> {
                             if (b.v.compareTo(BigDecimal.ZERO) == 0) throw ArithmeticException("Division by zero")
-                            exactWholeQuotient(a.v, b.v) ?: a.v.divide(b.v, MC)
+                            val whole = if (a.exact && b.exact) exactWholeQuotient(a.v, b.v) else null
+                            if (whole != null) exactResult(whole, a, b) else roundedResult(a.v.divide(b.v, MC), a, b)
                         }
                         '^' -> {
                             val bExact = try { b.v.intValueExact() } catch (_: ArithmeticException) { null }
                             if (bExact != null && bExact in -MAX_EXACT_POW_EXPONENT..MAX_EXACT_POW_EXPONENT) {
                                 // Integer exponent: BigDecimal power (repeated squaring), so 10^-1000
-                                // is 1E-1000 rather than a Double underflow to 0. Exact for a whole base
+                                // is 1E-1000 rather than a Double underflow to 0. Exact for an exact base
                                 // while the power has at most MAX_EXACT_DIGITS digits (2^200), else
-                                // rounded to DECIMAL128 (see checkedExactMultiply for why fractions round).
+                                // rounded to DECIMAL128 (see SVal for why rounded values stay rounded).
                                 if (bExact < 0 && a.v.signum() == 0) throw ArithmeticException("Division by zero")
                                 try {
                                     val n = Math.abs(bExact)
-                                    val power = if (isWhole(a.v) && a.v.precision().toLong() * n <= MAX_EXACT_DIGITS) a.v.pow(n)
-                                        else a.v.pow(n, MC)
-                                    if (bExact >= 0) power else BigDecimal.ONE.divide(power, MC)
+                                    val power = if (a.exact && a.v.precision().toLong() * n <= MAX_EXACT_DIGITS)
+                                        exactResult(a.v.pow(n), a, b)
+                                        else roundedResult(a.v.pow(n, MC), a, b)
+                                    if (bExact >= 0) power else roundedResult(BigDecimal.ONE.divide(power.v, MC), power)
                                 } catch (_: ArithmeticException) {
                                     // Exponent of the result overflows BigDecimal's scale range.
                                     throw ArithmeticException(RANGE_LIMIT_MESSAGE)
                                 }
                             } else {
-                                nonExactPow(a.v, b.v)
+                                SVal(nonExactPow(a.v, b.v), exact = false) // through Double or logarithms
                             }
                         }
                         else -> throw ArithmeticException("Unknown operator")
                     }
-                    stack.addLast(SVal(result))
+                    stack.addLast(result)
                 }
                 is Token.Sign -> {
                     if (stack.isEmpty()) throw ArithmeticException("Insufficient operands")
@@ -1146,26 +1168,27 @@ class CalculatorViewModel(
                     when (token.op) {
                         '√' -> {
                             if (a.v < BigDecimal.ZERO) throw ArithmeticException("Negative sqrt")
-                            stack.addLast(SVal(bigSqrt(a.v)))
+                            stack.addLast(roundedResult(bigSqrt(a.v), a))
                         }
-                        'L' -> stack.addLast(SVal(bigLn(a.v)))
-                        'S' -> stack.addLast(SVal(trig(a.v, 'S')))
-                        'C' -> stack.addLast(SVal(trig(a.v, 'C')))
-                        'T' -> stack.addLast(SVal(trig(a.v, 'T')))
-                        'G' -> stack.addLast(SVal(bigLog10(a.v)))
+                        // Rounded to 50 digits unless the answer is exact (ln 1, sin 90°, log 1000).
+                        'L' -> stack.addLast(roundedResult(bigLn(a.v), a))
+                        'S' -> stack.addLast(roundedResult(trig(a.v, 'S'), a))
+                        'C' -> stack.addLast(roundedResult(trig(a.v, 'C'), a))
+                        'T' -> stack.addLast(roundedResult(trig(a.v, 'T'), a))
+                        'G' -> stack.addLast(roundedResult(bigLog10(a.v), a))
                         '!' -> {
                             val intVal = try { a.v.intValueExact() } catch (_: ArithmeticException) { null }
-                            stack.addLast(SVal(when {
-                                // Whole numbers: exact, as before.
-                                intVal != null && intVal in 0..MAX_FACTORIAL -> factorial(intVal.toLong())
-                                // Fractions: x! = Γ(x + 1), e.g. 0.5! = √π / 2.
-                                intVal == null && a.v.abs() <= BigDecimal(MAX_FACTORIAL) -> gammaFactorial(a.v)
+                            stack.addLast(when {
+                                // Whole numbers: exact.
+                                intVal != null && intVal in 0..MAX_FACTORIAL -> exactResult(factorial(intVal.toLong()), a)
+                                // Fractions: x! = Γ(x + 1), e.g. 0.5! = √π / 2, good to about 15 digits.
+                                intVal == null && a.v.abs() <= BigDecimal(MAX_FACTORIAL) -> SVal(gammaFactorial(a.v), exact = false)
                                 else -> throw ArithmeticException("Invalid factorial")
-                            }))
+                            })
                         }
                         '%' -> {
                             // Divide by 100, flag as percent for consumer-style + and -
-                            stack.addLast(SVal(a.v.divide(HUNDRED, MC), pct = true))
+                            stack.addLast(roundedResult(a.v.divide(HUNDRED, MC), a).copy(pct = true))
                         }
                         else -> throw ArithmeticException("Unknown operator")
                     }
@@ -1181,9 +1204,9 @@ class CalculatorViewModel(
      * a + b, exact when the aligned coefficients fit in [MAX_EXACT_DIGITS], otherwise rounded to
      * DECIMAL128 as before exact addition existed. The check runs before any scale alignment,
      * and BigDecimal's rounded add skips the alignment when one operand is far below the other's
-     * precision, so neither path allocates a huge coefficient. ×, ÷ and ^ of whole numbers are
-     * exact within the same bound ([checkedExactMultiply], [exactWholeQuotient]); with fractions
-     * they, √ and the functions round, so the calculator is not exact or symbolic arithmetic.
+     * precision, so neither path allocates a huge coefficient. ×, ^ and a whole ÷ are
+     * exact within the same bound when their operands are exact (see [SVal], [exactWholeQuotient]);
+     * otherwise they, √ and the functions round, so the calculator is not exact or symbolic arithmetic.
      */
     private fun checkedExactAdd(a: BigDecimal, b: BigDecimal): BigDecimal {
         // A zero operand needs no alignment; skip it so a zero with an extreme scale is harmless.
@@ -1202,18 +1225,12 @@ class CalculatorViewModel(
         return a.add(b)
     }
 
-    /**
-     * a × b, exact when both are whole and the product's coefficient (at most a's digits plus
-     * b's) fits in [MAX_EXACT_DIGITS], otherwise rounded to DECIMAL128. Rounding a whole product
-     * printed it with made-up trailing zeros: 40! × 1 differed from 40!. Fractions keep rounding:
-     * √2 and sin 45° are already rounded, and only a rounded product cancels their error
-     * (√2 × √2 − 2 = 0, not −2.2E-34).
-     */
-    private fun checkedExactMultiply(a: BigDecimal, b: BigDecimal): BigDecimal =
-        if (isWhole(a) && isWhole(b) && a.precision().toLong() + b.precision() <= MAX_EXACT_DIGITS) a.multiply(b)
-        else a.multiply(b, MC)
-
-    private fun isWhole(x: BigDecimal) = x.signum() == 0 || x.stripTrailingZeros().scale() <= 0
+    /** True if [checkedExactAdd] adds [a] and [b] exactly rather than rounding the sum. */
+    private fun fitsExactAdd(a: BigDecimal, b: BigDecimal): Boolean {
+        if (a.signum() == 0 || b.signum() == 0) return true
+        val targetScale = maxOf(a.scale(), b.scale()).toLong()
+        return maxOf(a.precision() + (targetScale - a.scale()), b.precision() + (targetScale - b.scale())) <= MAX_EXACT_DIGITS
+    }
 
     /**
      * a ÷ b exactly when both are whole numbers of at most [MAX_EXACT_DIGITS] digits and b divides

@@ -122,4 +122,9 @@ class DownloadPolicyTest {
     fun `a retry-after too long for a Long is capped, not ignored`() {
         assertEquals(DownloadPolicy.MAX_RETRY_AFTER_MS, DownloadPolicy.parseRetryAfterMs("99999999999999999999", nowMs = 0))
     }
+
+    @Test
+    fun `a negative retry-after too long for a Long waits zero`() {
+        assertEquals(0L, DownloadPolicy.parseRetryAfterMs("-99999999999999999999", nowMs = 0))
+    }
 }

@@ -163,4 +163,12 @@ class ParseStepsTest {
     fun `a dangling bold mark before more text is removed`() {
         assertEquals("42 (approx.)", parse("Problem: 6 × 7\n1. 6 × 7 = 42\n**Answer: 42** (approx.)")!!.answer)
     }
+
+    @Test
+    fun `a power written with two stars is neither changed nor offered as a number`() {
+        val solved = parse("Problem: 2 to the 10th\nAnswer: 2**10")!!
+        assertEquals("2**10", solved.answer)
+        assertEquals("", solved.usableAnswer)
+        assertEquals("5 ** 2", parse("Problem: 5 squared\nAnswer: 5 ** 2")!!.answer)
+    }
 }
