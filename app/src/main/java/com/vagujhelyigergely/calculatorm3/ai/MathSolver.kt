@@ -202,8 +202,12 @@ object SolverPrompts {
             val inner = answer.removeSurrounding(mark)
             answer = when {
                 inner.length < answer.length && inner.isNotBlank() && mark !in inner -> inner.trim()
-                answer.split(mark).size % 2 == 0 -> // an odd number of marks: one is dangling
-                    if (answer.endsWith(mark)) answer.removeSuffix(mark).trim() else answer.removePrefix(mark).trim()
+                // An odd number of marks: one is dangling. Usually the closer of a bold label
+                // ("**Answer: 42** (approx.)"), so the first one, unless the answer opens with it.
+                answer.split(mark).size % 2 == 0 -> {
+                    val at = if (answer.startsWith(mark)) answer.lastIndexOf(mark) else answer.indexOf(mark)
+                    answer.removeRange(at, at + mark.length).trim()
+                }
                 else -> answer
             }
         }

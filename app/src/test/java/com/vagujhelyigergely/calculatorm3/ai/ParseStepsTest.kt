@@ -158,4 +158,9 @@ class ParseStepsTest {
         assertEquals("**42**.", period.answer)
         assertEquals("42", period.usableAnswer)
     }
+
+    @Test
+    fun `a dangling bold mark before more text is removed`() {
+        assertEquals("42 (approx.)", parse("Problem: 6 × 7\n1. 6 × 7 = 42\n**Answer: 42** (approx.)")!!.answer)
+    }
 }

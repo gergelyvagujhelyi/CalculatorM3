@@ -574,7 +574,9 @@ class CalculatorViewModel(
                 // Find the start of the operand the cursor is in
                 val boundaryChars = setOf('+', '−', '×', '÷', '^', '(', ')', '√', '!')
                 val operandStart = (cursorPosition - 1 downTo 0)
-                    .firstOrNull { expression[it] in boundaryChars }
+                    // The sign of an exponent ("1E+5000" from history) is part of the number.
+                    .firstOrNull { expression[it] in boundaryChars &&
+                        !(expression.getOrNull(it - 1) == 'E' && expression.getOrNull(it - 2)?.isDigit() == true) }
                     ?.plus(1) ?: 0
 
                 // If cursor is right at a boundary, check if there's an operand ahead
@@ -1111,12 +1113,13 @@ class CalculatorViewModel(
                             val bExact = try { b.v.intValueExact() } catch (_: ArithmeticException) { null }
                             if (bExact != null && bExact in -MAX_EXACT_POW_EXPONENT..MAX_EXACT_POW_EXPONENT) {
                                 // Integer exponent: BigDecimal power (repeated squaring), so 10^-1000
-                                // is 1E-1000 rather than a Double underflow to 0. Exact while the power
-                                // has at most MAX_EXACT_DIGITS digits (2^200), else rounded to DECIMAL128.
+                                // is 1E-1000 rather than a Double underflow to 0. Exact for a whole base
+                                // while the power has at most MAX_EXACT_DIGITS digits (2^200), else
+                                // rounded to DECIMAL128 (see checkedExactMultiply for why fractions round).
                                 if (bExact < 0 && a.v.signum() == 0) throw ArithmeticException("Division by zero")
                                 try {
                                     val n = Math.abs(bExact)
-                                    val power = if (a.v.precision().toLong() * n <= MAX_EXACT_DIGITS) a.v.pow(n)
+                                    val power = if (isWhole(a.v) && a.v.precision().toLong() * n <= MAX_EXACT_DIGITS) a.v.pow(n)
                                         else a.v.pow(n, MC)
                                     if (bExact >= 0) power else BigDecimal.ONE.divide(power, MC)
                                 } catch (_: ArithmeticException) {
@@ -1178,9 +1181,9 @@ class CalculatorViewModel(
      * a + b, exact when the aligned coefficients fit in [MAX_EXACT_DIGITS], otherwise rounded to
      * DECIMAL128 as before exact addition existed. The check runs before any scale alignment,
      * and BigDecimal's rounded add skips the alignment when one operand is far below the other's
-     * precision, so neither path allocates a huge coefficient. ×, a whole ÷ and an integer ^ are
-     * exact within the same bound ([checkedExactMultiply], [exactWholeQuotient]); other quotients,
-     * √ and the functions round, so the calculator is not exact or symbolic arithmetic.
+     * precision, so neither path allocates a huge coefficient. ×, ÷ and ^ of whole numbers are
+     * exact within the same bound ([checkedExactMultiply], [exactWholeQuotient]); with fractions
+     * they, √ and the functions round, so the calculator is not exact or symbolic arithmetic.
      */
     private fun checkedExactAdd(a: BigDecimal, b: BigDecimal): BigDecimal {
         // A zero operand needs no alignment; skip it so a zero with an extreme scale is harmless.
@@ -1200,12 +1203,17 @@ class CalculatorViewModel(
     }
 
     /**
-     * a × b, exact when the product's coefficient (at most a's digits plus b's) fits in
-     * [MAX_EXACT_DIGITS], otherwise rounded to DECIMAL128. Rounding a whole product printed it
-     * with made-up trailing zeros: 40! × 1 differed from 40!.
+     * a × b, exact when both are whole and the product's coefficient (at most a's digits plus
+     * b's) fits in [MAX_EXACT_DIGITS], otherwise rounded to DECIMAL128. Rounding a whole product
+     * printed it with made-up trailing zeros: 40! × 1 differed from 40!. Fractions keep rounding:
+     * √2 and sin 45° are already rounded, and only a rounded product cancels their error
+     * (√2 × √2 − 2 = 0, not −2.2E-34).
      */
     private fun checkedExactMultiply(a: BigDecimal, b: BigDecimal): BigDecimal =
-        if (a.precision().toLong() + b.precision() <= MAX_EXACT_DIGITS) a.multiply(b) else a.multiply(b, MC)
+        if (isWhole(a) && isWhole(b) && a.precision().toLong() + b.precision() <= MAX_EXACT_DIGITS) a.multiply(b)
+        else a.multiply(b, MC)
+
+    private fun isWhole(x: BigDecimal) = x.signum() == 0 || x.stripTrailingZeros().scale() <= 0
 
     /**
      * a ÷ b exactly when both are whole numbers of at most [MAX_EXACT_DIGITS] digits and b divides

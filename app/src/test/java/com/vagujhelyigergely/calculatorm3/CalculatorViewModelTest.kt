@@ -3196,4 +3196,26 @@ class CalculatorViewModelTest {
         tap("√")
         assertExpression("√(2.5)")
     }
+
+    @Test
+    fun roundingErrorOfRootsAndTrigStillCancels() {
+        // Exact × and ^ apply to whole numbers only: a rounded √2 multiplied exactly left −2.2E-34.
+        tap("√", "2", "( )", "×", "√", "2", "( )", "−", "2")
+        assertExpression("√(2)×√(2)−2")
+        tapEquals()
+        assertExpression("0")
+        tap("AC", "√", "2", "( )", "^", "2", "−", "2")
+        tapEquals()
+        assertExpression("0")
+        tap("AC", "sin", "4", "5", "( )", "^", "2", "+", "cos", "4", "5", "( )", "^", "2", "−", "1")
+        tapEquals()
+        assertExpression("0")
+    }
+
+    @Test
+    fun signToggleOnAnAnswerInENotationNegatesTheWholeNumber() {
+        vm.loadHistoryEntry(HistoryEntry("10^5000", "1E+5000"))
+        tap("+/−")
+        assertExpression("-1E+5000")
+    }
 }
