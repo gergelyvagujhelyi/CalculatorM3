@@ -3152,4 +3152,48 @@ class CalculatorViewModelTest {
         tapEquals()
         assertExpression("7.8539816339744830961566084582")
     }
+
+    @Test
+    fun wholeProductsQuotientsAndPowersStayExact() {
+        // Rounded to 34 digits, these printed as integers with made-up trailing zeros.
+        tap("4", "0", "!", "×", "1")
+        tapEquals()
+        assertExpression("815915283247897734345611269596115894272000000000")
+        tap("÷", "4", "0")
+        tapEquals()
+        assertExpression("20397882081197443358640281739902897356800000000") // 39!
+        tap("AC", "2", "^", "2", "0", "0")
+        tapEquals()
+        assertExpression("1606938044258990275541962092341162602522202993782792835301376")
+        tap("AC", "2", "^", "1", "0", "+/−")
+        tapEquals()
+        assertExpression("0.0009765625")
+    }
+
+    @Test
+    fun inexactQuotientsAndHugePowersStillRound() {
+        tap("1", "÷", "3")
+        tapEquals()
+        assertExpression("0.333333333333333333333333333333")
+        tap("AC", "1", "0", "^", "9", "9", "9", "9", "9", "9")
+        tapEquals()
+        assertResult("Error: overflow")
+        // A compact huge value isn't expanded to try an exact division.
+        vm.loadHistoryEntry(HistoryEntry("10^5000", "1E+5000"))
+        tap("÷", "2")
+        tapEquals()
+        assertResult("Error: overflow")
+    }
+
+    @Test
+    fun aRootIsntStartedRightBeforeADecimalPoint() {
+        tap(".", "5")
+        vm.moveCursorTo(0)
+        tap("√")
+        assertExpression(".5") // "√(4).5" would be invalid
+        tap("AC", "2", ".", "5")
+        vm.moveCursorTo(1) // "2|.5": after a number, √ takes the whole expression as before
+        tap("√")
+        assertExpression("√(2.5)")
+    }
 }

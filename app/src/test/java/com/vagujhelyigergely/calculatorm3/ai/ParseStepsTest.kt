@@ -148,4 +148,14 @@ class ParseStepsTest {
             assertEquals(raw, "42", solved.usableAnswer)
         }
     }
+
+    @Test
+    fun `balanced bold inside an answer is left for Markdown`() {
+        val two = parse("Problem: 1 ÷ 4\n1. 1 ÷ 4 = 0.25\nAnswer: **1/4** or **0.25**")!!
+        assertEquals("**1/4** or **0.25**", two.answer)
+        assertEquals("0.25", two.usableAnswer)
+        val period = parse("Problem: 6 × 7\n1. 6 × 7 = 42\nAnswer: **42**.")!!
+        assertEquals("**42**.", period.answer)
+        assertEquals("42", period.usableAnswer)
+    }
 }

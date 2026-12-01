@@ -196,12 +196,16 @@ object SolverPrompts {
         val answerIndex = lines.indexOfLast { answerLabel.containsMatchIn(it) }
         if (answerIndex < 0) return null
         // A bold answer ("**Answer: 42**", "Answer: **42**", "__Answer: 42__") keeps no
-        // dangling marks.
+        // dangling marks. Balanced bold inside it ("**1/4** or **0.25**") is left for Markdown.
         var answer = lines[answerIndex].replace(answerLabel, "").trim()
         for (mark in listOf("**", "__")) {
-            answer = if (answer.length > 2 * mark.length && answer.startsWith(mark) && answer.endsWith(mark))
-                answer.removeSurrounding(mark).trim()
-            else answer.removeSuffix(mark).trim()
+            val inner = answer.removeSurrounding(mark)
+            answer = when {
+                inner.length < answer.length && inner.isNotBlank() && mark !in inner -> inner.trim()
+                answer.split(mark).size % 2 == 0 -> // an odd number of marks: one is dangling
+                    if (answer.endsWith(mark)) answer.removeSuffix(mark).trim() else answer.removePrefix(mark).trim()
+                else -> answer
+            }
         }
         if (answer.isEmpty()) return null
         val problemIndex = lines.indexOfFirst { problemLabel.containsMatchIn(it) }
