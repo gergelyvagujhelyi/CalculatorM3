@@ -500,7 +500,21 @@ class CalculatorViewModel(
                 if (expression.isNotEmpty() && cursorPosition > 0) {
                     val charBefore = expression[cursorPosition - 1]
                     val function = if (charBefore == '(') functionBefore(expression, cursorPosition - 1) else null
-                    if (function != null) {
+                    // The cursor can sit between a name and its bracket ("sin|(30)"). Deleting one
+                    // letter would leave "si(30)", which evaluates as plain (30); remove the whole
+                    // function instead, as ⌫ right after its "(" does.
+                    val nameBefore = FUNCTION_NAMES.firstOrNull {
+                        it.length > 1 && expression.startsWith(it, cursorPosition - it.length) && cursorPosition >= it.length
+                    }
+                    if (nameBefore != null) {
+                        val nameStart = cursorPosition - nameBefore.length
+                        val closingIndex = if (expression.getOrNull(cursorPosition) == '(')
+                            findMatchingClose(expression, cursorPosition) else null
+                        val nameEnd = if (expression.getOrNull(cursorPosition) == '(') cursorPosition + 1 else cursorPosition
+                        expression = (if (closingIndex != null) expression.removeRange(closingIndex, closingIndex + 1) else expression)
+                            .removeRange(nameStart, nameEnd)
+                        cursorPosition = nameStart
+                    } else if (function != null) {
                         // Delete √( (or ln(, log() together, and the matching )
                         val nameStart = cursorPosition - 1 - function.length
                         val closingIndex = findMatchingClose(expression, cursorPosition - 1)
@@ -566,7 +580,9 @@ class CalculatorViewModel(
                 // If cursor is right at a boundary, check if there's an operand ahead
                 val effectiveStart = if (operandStart >= cursorPosition && operandStart > 0) {
                     val ch = expression.getOrNull(operandStart)
-                    if (ch != null && (ch.isDigit() || ch == '.' || ch == '-' || ch == 'π')) {
+                    val operandAhead = ch != null && (ch.isDigit() || ch == '.' || ch == '-' || ch == 'π' ||
+                        ch == 'e' || FUNCTION_NAMES.any { expression.startsWith(it, operandStart) })
+                    if (operandAhead) {
                         operandStart // negate the operand starting here
                     } else {
                         0 // no operand ahead (e.g. after ')'), negate whole expression
@@ -631,17 +647,16 @@ class CalculatorViewModel(
                     if (maxParenDepth(opened) <= MAX_PAREN_DEPTH) insertAtCursor("(")
                 }
             }
-            "π" -> {
-                insertAtCursor("π")
-            }
-            "e" -> {
-                insertAtCursor("e")
+            // A constant or function glued to a decimal point ("2.π", "π.5") can only produce an
+            // invalid expression, so like "(" after a point, these keys do nothing there.
+            "π", "e" -> {
+                if (!touchesDecimalPoint()) insertAtCursor(label)
             }
             "ln", "log", "sin", "cos", "tan" -> {
                 // Like √ after an operator: the function and its brackets, typed into. After a
                 // number it multiplies (2 ln(3) = 2 × ln(3)).
                 val opened = expression.substring(0, cursorPosition) + "$label()" + expression.substring(cursorPosition)
-                if (fitsLengthLimit(opened.length) && maxParenDepth(opened) <= MAX_PAREN_DEPTH) {
+                if (!touchesDecimalPoint() && fitsLengthLimit(opened.length) && maxParenDepth(opened) <= MAX_PAREN_DEPTH) {
                     expression = opened
                     cursorPosition += label.length + 1
                     typingInRoot = true
@@ -713,6 +728,10 @@ class CalculatorViewModel(
         saveState()
     }
 
+    /** A decimal point right before or after the cursor. */
+    private fun touchesDecimalPoint() =
+        expression.getOrNull(cursorPosition - 1) == '.' || expression.getOrNull(cursorPosition) == '.'
+
     private fun findMatchingClose(expr: String, openIndex: Int): Int? {
         var depth = 1
         for (i in (openIndex + 1) until expr.length) {
@@ -742,7 +761,7 @@ class CalculatorViewModel(
      */
     private fun updatePreview() {
         val evaluable = closeBrackets(stripDanglingOperators(expression))
-        if (evaluable.none { it.isDigit() || it == 'π' }) {
+        if (evaluable.none { it.isDigit() || it == 'π' || it == 'e' }) {
             result = ""
             return
         }
@@ -1325,9 +1344,10 @@ class CalculatorViewModel(
         return bigLn(x).divide(LN10, LN_MC)
     }
 
+    /** n! exactly: 99! has 156 digits, so whole integers stay cheap and never need rounding. */
     private fun factorial(n: Long): BigDecimal {
-        var result = BigDecimal.ONE
-        for (i in 2..n) result = result.multiply(BigDecimal(i), MC)
-        return result
+        var result = java.math.BigInteger.ONE
+        for (i in 2..n) result = result.multiply(java.math.BigInteger.valueOf(i))
+        return BigDecimal(result)
     }
 }

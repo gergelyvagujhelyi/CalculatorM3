@@ -195,8 +195,14 @@ object SolverPrompts {
         val lines = raw.trim().lines()
         val answerIndex = lines.indexOfLast { answerLabel.containsMatchIn(it) }
         if (answerIndex < 0) return null
-        // A bold answer line ("**Answer: 42**") keeps no dangling closing marks.
-        val answer = lines[answerIndex].replace(answerLabel, "").trim().removeSuffix("**").trim()
+        // A bold answer ("**Answer: 42**", "Answer: **42**", "__Answer: 42__") keeps no
+        // dangling marks.
+        var answer = lines[answerIndex].replace(answerLabel, "").trim()
+        for (mark in listOf("**", "__")) {
+            answer = if (answer.length > 2 * mark.length && answer.startsWith(mark) && answer.endsWith(mark))
+                answer.removeSurrounding(mark).trim()
+            else answer.removeSuffix(mark).trim()
+        }
         if (answer.isEmpty()) return null
         val problemIndex = lines.indexOfFirst { problemLabel.containsMatchIn(it) }
             .takeIf { it in 0 until answerIndex }
@@ -229,7 +235,8 @@ object SolverPrompts {
      * "1 1/4" would otherwise read as 1, "60 km/h" as 60.
      */
     private fun isWholeNumber(text: String): Boolean =
-        isPlainNumber(text) && extractAnswer(text) == text
+        // Compared with the text as extractAnswer reads it, so "−5", "1,234" and "0,5" count.
+        isPlainNumber(text) && extractAnswer(text) == normalizeNumbers(text)
 
     /**
      * No variable, '=' or unit: "x = 5", "5/4" passes here but extractAnswer then rejects the
@@ -283,15 +290,7 @@ object SolverPrompts {
      * [agreesWithWorking]): a final line of `25` after `1 ÷ 4 = 0.25` is rejected.
      */
     fun extractAnswer(raw: String): String {
-        val normalized = raw
-            .replace(minusVariants, "-")
-            .replace(dashAsSign, "-")
-            .replace(dashAsPunctuation, " ")
-            .replace(boxed, "$1")
-            .replace(latexDelimiters, "")
-            .replace(timesTenPower, "$1E$2")
-            .replace(decimalCommaAfterZero, "0.")
-            .replace(thousandsSeparator, "")
+        val normalized = normalizeNumbers(raw)
 
         // The answer line is the last line with a digit, so a trailing sign-off ("Hope this
         // helps!") is skipped. Earlier lines (the working) are never mined for a fallback.
@@ -315,6 +314,17 @@ object SolverPrompts {
         if ('=' in answerLine) return answer
         return if (agreesWithWorking(lines.subList(0, answerIndex), answer)) answer else ""
     }
+
+    /** Minus signs, wrappers, `a × 10^b` and separators rewritten the way [extractAnswer] reads numbers. */
+    private fun normalizeNumbers(raw: String): String = raw
+        .replace(minusVariants, "-")
+        .replace(dashAsSign, "-")
+        .replace(dashAsPunctuation, " ")
+        .replace(boxed, "$1")
+        .replace(latexDelimiters, "")
+        .replace(timesTenPower, "$1E$2")
+        .replace(decimalCommaAfterZero, "0.")
+        .replace(thousandsSeparator, "")
 
     /**
      * True unless the working before a bare answer line contradicts [answer]. The model's own

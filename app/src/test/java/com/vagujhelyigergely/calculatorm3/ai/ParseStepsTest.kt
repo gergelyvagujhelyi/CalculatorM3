@@ -125,4 +125,27 @@ class ParseStepsTest {
         )!!
         assertEquals("A shirt costs 40 euros. How much do I pay?", solved.problem)
     }
+
+    @Test
+    fun `an answer written with a Unicode minus or separators is offered for Use`() {
+        assertEquals("-5", parse("Problem: 3 − 8\n1. 3 − 8 = −5\nAnswer: −5")!!.usableAnswer)
+        assertEquals("1234", parse("Problem: 1000 + 234\n1. 1000 + 234 = 1,234\nAnswer: 1,234")!!.usableAnswer)
+        assertEquals("0.5", parse("Problem: 1 ÷ 2\n1. 1 ÷ 2 = 0,5\nAnswer: 0,5")!!.usableAnswer)
+        // Still not a number on its own:
+        assertEquals("", parse("Problem: 5/4 as a mixed number\nAnswer: 1 1/4")!!.usableAnswer)
+    }
+
+    @Test
+    fun `a bold answer value keeps no emphasis marks`() {
+        for (raw in listOf(
+            "Problem: 6 × 7\n1. 6 × 7 = 42\nAnswer: **42**",
+            "**Problem:** 6 × 7\n1. 6 × 7 = 42\n**Answer:** **42**",
+            "Problem: 6 × 7\n1. 6 × 7 = 42\n__Answer: 42__",
+            "Problem: 6 × 7\n1. 6 × 7 = 42\n**Answer: 42**",
+        )) {
+            val solved = parse(raw)!!
+            assertEquals(raw, "42", solved.answer)
+            assertEquals(raw, "42", solved.usableAnswer)
+        }
+    }
 }

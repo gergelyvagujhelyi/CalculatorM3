@@ -79,7 +79,8 @@ internal object DownloadPolicy {
      */
     fun parseRetryAfterMs(header: String?, nowMs: Long): Long? {
         val value = header?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        val waitMs = value.toLongOrNull()?.let { it * 1000 } ?: try {
+        // Clamp the seconds before converting: a huge value would overflow Long and wrap to 0.
+        val waitMs = value.toLongOrNull()?.let { it.coerceIn(0L, MAX_RETRY_AFTER_MS / 1000) * 1000 } ?: try {
             val format = java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz", java.util.Locale.US)
             format.parse(value)?.time?.minus(nowMs)
         } catch (_: java.text.ParseException) {

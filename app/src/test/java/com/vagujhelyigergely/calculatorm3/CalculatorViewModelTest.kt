@@ -3080,4 +3080,76 @@ class CalculatorViewModelTest {
         vm.evaluateStandalone("12 + 5")
         assertEquals("9", vm.expression)
     }
+
+    // ── Bug fixes found by probe tests ─────────────────────────────────
+
+    @Test
+    fun eShowsALivePreviewLikePi() {
+        tap("e")
+        assertResult("2.7182818284590452354") // rounded to the display width
+        tap("AC", "ln", "e")
+        assertResult("1")
+    }
+
+    @Test
+    fun signToggleBeforeAConstantOrFunctionNegatesThatOperand() {
+        tap("2", "+", "e")
+        vm.moveCursorTo(2) // right after "+"
+        tap("+/−")
+        assertExpression("2+-e")
+        tap("AC", "2", "+", "√", "9")
+        vm.moveCursorTo(2)
+        tap("+/−")
+        assertExpression("2+-√(9)")
+        tap("AC", "2", "+", "sin", "3", "0")
+        vm.moveCursorTo(2)
+        tap("+/−")
+        assertExpression("2+-sin(30)")
+        tap("+/−") // toggles back
+        assertExpression("2+sin(30)")
+    }
+
+    @Test
+    fun backspaceBetweenAFunctionNameAndItsBracketRemovesTheFunction() {
+        // Deleting one letter left "si(30)", which "=" read as plain 30.
+        tap("2", "+", "sin", "3", "0")
+        vm.moveCursorTo(5) // between "sin" and "("
+        tap("⌫")
+        assertExpression("2+30")
+        assertEquals(2, vm.cursorPosition)
+        tap("AC", "log", "1", "0", "0")
+        vm.moveCursorTo(3)
+        tap("⌫")
+        assertExpression("100")
+    }
+
+    @Test
+    fun factorialOfLargeWholeNumbersIsExact() {
+        // 37! and up have more than 34 significant digits; they were rounded on every step.
+        tap("4", "0", "!")
+        tapEquals()
+        assertExpression("815915283247897734345611269596115894272000000000")
+        tap("AC", "9", "9", "!")
+        tapEquals()
+        assertExpression(
+            "933262154439441526816992388562667004907159682643816214685929638952175999932299156089" +
+                "414639761565182862536979208272237582511852109168640000000000000000000000"
+        )
+    }
+
+    @Test
+    fun aConstantOrFunctionNextToADecimalPointIsIgnored() {
+        // "2.π" read as the number "2.3.14…", an error.
+        tap("2", ".", "π", "e", "sin")
+        assertExpression("2.")
+        tap("5")
+        vm.moveCursorTo(0)
+        tap("π") // no point next to the cursor here: π × 2.5
+        assertExpression("π2.5")
+        vm.moveCursorTo(2) // "π2|.5"
+        tap("e", "ln")
+        assertExpression("π2.5")
+        tapEquals()
+        assertExpression("7.8539816339744830961566084582")
+    }
 }

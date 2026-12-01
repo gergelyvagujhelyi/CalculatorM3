@@ -111,4 +111,10 @@ class DownloadPolicyTest {
         }
         assertTrue(DownloadPolicy.shouldGiveUp(streak))
     }
+
+    @Test
+    fun `a huge retry-after is capped, not wrapped around to zero`() {
+        assertEquals(DownloadPolicy.MAX_RETRY_AFTER_MS, DownloadPolicy.parseRetryAfterMs("10000000000000000", nowMs = 0))
+        assertEquals(0L, DownloadPolicy.parseRetryAfterMs("-10000000000000000", nowMs = 0))
+    }
 }
