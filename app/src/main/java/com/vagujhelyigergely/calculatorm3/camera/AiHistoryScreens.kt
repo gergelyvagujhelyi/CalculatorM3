@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package com.vagujhelyigergely.calculatorm3.camera
 
 import android.graphics.BitmapFactory
@@ -27,6 +29,9 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.filled.Assistant
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -34,6 +39,12 @@ import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -154,7 +165,7 @@ internal fun InkPreview(strokes: List<InkStroke>, modifier: Modifier = Modifier,
 /** The entry's input, small: its picture, its drawing, or a keyboard for typed text. */
 @Composable
 private fun Thumbnail(entry: AiHistoryEntry, image: File?) {
-    val shape = RoundedCornerShape(12.dp)
+    val shape = MaterialTheme.shapes.medium
     Box(
         modifier = Modifier
             .size(52.dp)
@@ -185,16 +196,10 @@ internal fun AiHistoryList(
     modifier: Modifier = Modifier,
 ) {
     if (entries.isEmpty()) {
-        Box(modifier.fillMaxWidth().padding(vertical = 48.dp, horizontal = 24.dp), contentAlignment = Alignment.Center) {
-            Text(
-                text = stringResource(R.string.ai_history_empty),
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.outline
-            )
-        }
+        AiEmptyState(Icons.Filled.Assistant, stringResource(R.string.ai_history_empty), modifier)
         return
     }
-    LazyColumn(modifier = modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp)) {
+    LazyColumn(modifier = modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 12.dp)) {
         items(entries, key = { it.id }) { entry ->
             val dismiss = rememberSwipeToDismissBoxState()
             LaunchedEffect(dismiss.currentValue) {
@@ -204,7 +209,7 @@ internal fun AiHistoryList(
                 state = dismiss,
                 backgroundContent = {
                     Box(
-                        Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp))
+                        Modifier.fillMaxSize().clip(MaterialTheme.shapes.large)
                             .background(MaterialTheme.colorScheme.errorContainer)
                             .padding(horizontal = 20.dp),
                         contentAlignment = Alignment.CenterEnd
@@ -222,44 +227,37 @@ internal fun AiHistoryList(
     }
 }
 
+/**
+ * One saved solve, as a three-line Material 3 list item: what it was about (overline), the answer
+ * or how it ended (headline), and the model and time (supporting), after its input's thumbnail.
+ */
 @Composable
 private fun AiHistoryRow(entry: AiHistoryEntry, image: File?, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 10.dp)
-            .testTag("ai-history-row"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Thumbnail(entry, image)
-        Column(modifier = Modifier.weight(1f)) {
+    val solved = entry.outcome == AiHistoryOutcome.SOLVED
+    ListItem(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().testTag("ai-history-row"),
+        shapes = ListItemDefaults.shapes(shape = MaterialTheme.shapes.large),
+        leadingContent = { Thumbnail(entry, image) },
+        overlineContent = {
+            Text(entryTitle(entry), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        },
+        supportingContent = {
             Text(
-                text = entryTitle(entry),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = entryResult(entry),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Medium,
-                color = if (entry.outcome == AiHistoryOutcome.SOLVED) MaterialTheme.colorScheme.onSurface
-                    else MaterialTheme.colorScheme.error,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = "${entry.model} · ${formatWhen(entry.timestamp)}",
+                "${entry.model} · ${formatWhen(entry.timestamp)}",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.outline,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
+    ) {
+        Text(
+            text = entryResult(entry),
+            style = MaterialTheme.typography.titleMedium,
+            color = if (solved) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -303,11 +301,11 @@ internal fun AiHistoryDetail(
             picture != null -> Image(
                 picture, contentDescription = stringResource(R.string.ai_history_photo),
                 contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp).clip(RoundedCornerShape(16.dp))
+                modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp).clip(MaterialTheme.shapes.large)
             )
             entry.strokes != null -> InkPreview(
                 entry.strokes,
-                Modifier.fillMaxWidth().height(140.dp).clip(RoundedCornerShape(16.dp))
+                Modifier.fillMaxWidth().height(140.dp).clip(MaterialTheme.shapes.large)
                     .background(MaterialTheme.colorScheme.surfaceContainerLow)
             )
             entry.typedText != null -> AiCard(Modifier.fillMaxWidth()) {
@@ -317,39 +315,47 @@ internal fun AiHistoryDetail(
 
         entry.steps?.let { steps ->
             if (entry.mode == AiEntry.WRITE || entry.mode == AiEntry.CAMERA || entry.mode == AiEntry.GALLERY) {
-                Label(stringResource(R.string.steps_read_as))
+                AiSectionLabel(stringResource(R.string.steps_read_as))
                 MarkdownLatexText(steps.problem, color = onSurface, modifier = Modifier.fillMaxWidth())
             }
         }
 
-        AiCard(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (entry.outcome == AiHistoryOutcome.SOLVED) {
-                    Text(stringResource(R.string.answer_found), style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary)
-                    MarkdownLatexText(entry.steps?.answer ?: entry.answer, color = onSurface, textSizeSp = 24f,
+        val solved = entry.outcome == AiHistoryOutcome.SOLVED
+        AiCard(
+            Modifier.fillMaxWidth(),
+            colors = if (solved) answerCardColors() else CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.errorContainer,
+                contentColor = MaterialTheme.colorScheme.onErrorContainer
+            )
+        ) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(if (solved) Icons.Filled.CheckCircle else Icons.Filled.Warning, contentDescription = null,
+                        modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        if (solved) stringResource(R.string.answer_found) else entryResult(entry),
+                        style = if (solved) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium
+                    )
+                }
+                if (solved) {
+                    MarkdownLatexText(entry.steps?.answer ?: entry.answer,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer, textSizeSp = 28f,
                         modifier = Modifier.fillMaxWidth())
                 } else {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(entryResult(entry), style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.error)
-                    }
                     entry.message?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                 }
             }
         }
 
         entry.steps?.steps?.takeIf { it.isNotBlank() }?.let {
-            Label(stringResource(R.string.steps_title))
+            AiSectionLabel(stringResource(R.string.steps_title))
             MarkdownLatexText(it, color = onSurface, modifier = Modifier.fillMaxWidth())
         }
 
         // Questions asked about it, and how many are left.
         if (entry.followUps.isNotEmpty()) {
-            Label(stringResource(R.string.ai_history_questions))
+            AiSectionLabel(stringResource(R.string.ai_history_questions))
             entry.followUps.forEach { (question, reply) ->
                 Text(question, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                 MarkdownLatexText(reply, color = onSurface, modifier = Modifier.fillMaxWidth())
@@ -357,7 +363,9 @@ internal fun AiHistoryDetail(
         }
         val questionsLeft = MAX_FOLLOW_UPS - entry.followUps.size
         if (entry.outcome != AiHistoryOutcome.FAILED && questionsLeft > 0) {
-            OutlinedButton(onClick = onAskAbout) {
+            FilledTonalButton(onClick = onAskAbout) {
+                Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                 Text(stringResource(R.string.ai_history_ask))
             }
             Text(
@@ -369,10 +377,10 @@ internal fun AiHistoryDetail(
 
         // The model's complete output, word for word.
         Row(
-            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { outputOpen = !outputOpen },
+            modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable { outputOpen = !outputOpen },
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Label(stringResource(R.string.ai_history_full_output), Modifier.weight(1f))
+            AiSectionLabel(stringResource(R.string.ai_history_full_output), Modifier.weight(1f).padding(vertical = 8.dp))
             Icon(if (outputOpen) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, contentDescription = null)
         }
         if (outputOpen) {
@@ -408,8 +416,8 @@ internal fun AiHistoryDetail(
             }
             Spacer(Modifier.weight(1f))
             OutlinedButton(onClick = onSolveAgain) {
-                Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
+                Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                 Text(stringResource(R.string.ai_history_solve_again))
             }
             if (entry.answer.isNotBlank()) {
@@ -419,17 +427,6 @@ internal fun AiHistoryDetail(
             }
         }
     }
-}
-
-@Composable
-private fun Label(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.titleSmall,
-        fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = modifier
-    )
 }
 
 /** The Fast / Balanced / Accurate label. */

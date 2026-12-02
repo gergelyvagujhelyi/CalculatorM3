@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package com.vagujhelyigergely.calculatorm3.camera
 
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -22,10 +24,14 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -42,7 +48,6 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
@@ -86,37 +91,27 @@ internal fun FollowUpSection(
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-        Text(
-            text = stringResource(R.string.follow_up_title),
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        AiSectionLabel(stringResource(R.string.follow_up_title))
         thread.forEach { (question, reply) ->
             QuestionBubble(question)
             MarkdownLatexText(reply, color = onSurface, modifier = Modifier.fillMaxWidth())
         }
         when (state) {
-            is FollowUpUi.LoadingModel -> Row(verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                Text(
-                    stringResource(R.string.model_loading),
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(start = 10.dp)
-                )
-            }
+            is FollowUpUi.LoadingModel -> WorkingLine(stringResource(R.string.model_loading))
             is FollowUpUi.Answering -> {
                 QuestionBubble(state.question)
                 if (state.partial.isBlank()) {
-                    Text(
-                        stringResource(if (state.translating) R.string.ai_translating else R.string.follow_up_thinking),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    WorkingLine(
+                        stringResource(if (state.translating) R.string.ai_translating else R.string.follow_up_thinking)
                     )
                 } else {
                     MarkdownLatexText(state.partial, color = onSurface, modifier = Modifier.fillMaxWidth())
                 }
-                OutlinedButton(onClick = onStop) { Text(stringResource(R.string.stop)) }
+                OutlinedButton(onClick = onStop) {
+                    Icon(Icons.Filled.Stop, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                    Text(stringResource(R.string.stop))
+                }
             }
             is FollowUpUi.Failed -> Text(state.message, style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.error)
@@ -129,8 +124,9 @@ internal fun FollowUpSection(
                 Text(stringResource(R.string.follow_up_none), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 OutlinedButton(onClick = onSolveAgain) {
-                    Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Text(stringResource(R.string.ai_history_solve_again), modifier = Modifier.padding(start = 6.dp))
+                    Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                    Text(stringResource(R.string.ai_history_solve_again))
                 }
             }
         }
@@ -170,8 +166,15 @@ private fun AskField(firstQuestion: Boolean, left: Int, onAsk: (String) -> Unit)
             capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send
         ),
         keyboardActions = KeyboardActions(onSend = { send() }),
+        // A message field with a filled send button, as in Material 3 chat inputs. 28dp corners
+        // make one line a pill, and keep a wrapped question's corners from cutting into its text.
+        shape = MaterialTheme.shapes.extraLarge,
         trailingIcon = {
-            IconButton(onClick = send, enabled = text.isNotBlank()) {
+            FilledIconButton(
+                onClick = send,
+                enabled = text.isNotBlank(),
+                modifier = Modifier.padding(end = 4.dp)
+            ) {
                 Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.follow_up_send))
             }
         },
@@ -190,10 +193,20 @@ private fun QuestionBubble(question: String) {
         Text(
             text = question,
             style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
             modifier = Modifier
                 .widthIn(max = 300.dp)
-                .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(16.dp, 16.dp, 4.dp, 16.dp))
+                .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(20.dp, 20.dp, 4.dp, 20.dp))
                 .padding(horizontal = 14.dp, vertical = 10.dp)
         )
+    }
+}
+
+/** The model at work (loading, thinking, translating): a small expressive loader and what it's doing. */
+@Composable
+private fun WorkingLine(text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        LoadingIndicator(modifier = Modifier.size(32.dp))
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

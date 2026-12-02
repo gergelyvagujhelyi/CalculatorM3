@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -41,7 +42,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
@@ -81,20 +81,16 @@ internal fun TypeContent(
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
 
-    AiStateScaffold(onDismiss = onDismiss) {
+    AiStateScaffold(onDismiss = onDismiss, title = stringResource(R.string.type_title)) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp)
-                .padding(top = 72.dp, bottom = 24.dp),
+                .padding(top = 8.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Text(
-                text = stringResource(R.string.type_title),
-                style = MaterialTheme.typography.headlineSmall
-            )
             OutlinedTextField(
                 value = field,
                 onValueChange = {
@@ -105,6 +101,7 @@ internal fun TypeContent(
                 textStyle = MaterialTheme.typography.titleLarge,
                 minLines = 2,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                shape = MaterialTheme.shapes.large,
                 modifier = Modifier
                     .fillMaxWidth()
                     .focusRequester(focus)
@@ -155,8 +152,8 @@ internal fun TypeContent(
                 enabled = field.text.isNotBlank(),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Icon(Icons.Filled.Assistant, contentDescription = null, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
+                Icon(Icons.Filled.Assistant, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                 Text(
                     stringResource(
                         if (instantAnswer != null) R.string.type_show_steps else R.string.ai_menu_title
@@ -197,10 +194,10 @@ internal fun StepsSuccessContent(
                 .fillMaxWidth()
                 .verticalScroll(scroll)
                 .padding(horizontal = 24.dp)
-                .padding(top = 72.dp, bottom = 32.dp),
+                .padding(top = 8.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            SectionLabel(stringResource(if (fromPicture) R.string.steps_read_as else R.string.steps_problem))
+            AiSectionLabel(stringResource(if (fromPicture) R.string.steps_read_as else R.string.steps_problem))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 MarkdownLatexText(text = steps.problem, color = onSurface, modifier = Modifier.weight(1f))
                 if (fromPicture) {
@@ -210,33 +207,34 @@ internal fun StepsSuccessContent(
                 }
             }
 
-            AiCard(modifier = Modifier.fillMaxWidth().aiSharedBounds("answer-card")) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            AiCard(
+                modifier = Modifier.fillMaxWidth().aiSharedBounds("answer-card"),
+                colors = answerCardColors()
+            ) {
+                Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             Icons.Filled.CheckCircle,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
                             text = stringResource(R.string.answer_found),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary
+                            style = MaterialTheme.typography.labelLarge
                         )
                     }
                     MarkdownLatexText(
                         text = steps.answer,
-                        color = onSurface,
-                        textSizeSp = 26f,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        textSizeSp = 28f,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
             }
 
             if (steps.steps.isNotBlank()) {
-                SectionLabel(stringResource(R.string.steps_title))
+                AiSectionLabel(stringResource(R.string.steps_title))
                 MarkdownLatexText(text = steps.steps, color = onSurface, modifier = Modifier.fillMaxWidth())
             }
 
@@ -260,9 +258,9 @@ internal fun StepsSuccessContent(
                             else -> Icons.Filled.Edit
                         },
                         contentDescription = null,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(ButtonDefaults.IconSize)
                     )
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                     Text(stringResource(when (source) {
                         AiEntry.WRITE -> R.string.write_again
                         AiEntry.CAMERA, AiEntry.GALLERY -> R.string.retry
@@ -278,14 +276,4 @@ internal fun StepsSuccessContent(
             CompositionLocalProvider(LocalEndFollower provides follower) { extra() }
         }
     }
-}
-
-@Composable
-private fun SectionLabel(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.titleSmall,
-        fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
 }

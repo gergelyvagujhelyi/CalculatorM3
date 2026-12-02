@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package com.vagujhelyigergely.calculatorm3.camera
 
 import androidx.compose.foundation.Canvas
@@ -8,14 +10,12 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
@@ -24,6 +24,10 @@ import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.materialIcon
 import androidx.compose.material.icons.materialPath
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FloatingToolbarDefaults
+import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -113,19 +117,17 @@ internal fun WriteContent(
     var erasing by rememberSaveable { mutableStateOf(false) }
     val ink = MaterialTheme.colorScheme.onSurface
 
-    AiStateScaffold(onDismiss = onDismiss) {
+    AiStateScaffold(onDismiss = onDismiss, title = stringResource(R.string.write_title)) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 16.dp)
-                .padding(top = 72.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(top = 8.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Text(
-                text = stringResource(R.string.write_title),
-                style = MaterialTheme.typography.headlineSmall,
-                modifier = Modifier.padding(horizontal = 8.dp)
-            )
+            // The pen tools sit in Material 3's floating toolbar just under the pad, not over it: a
+            // stroke near the pad's bottom edge must never land on Clear. The one action, Solve,
+            // spans the width below.
             InkPad(
                 strokes = strokes,
                 erasing = erasing,
@@ -136,7 +138,14 @@ internal fun WriteContent(
                 onStylusSeen = onStylusSeen,
                 modifier = Modifier.fillMaxWidth().weight(1f)
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            HorizontalFloatingToolbar(
+                expanded = true,
+                // A step above the pad's tone, so the toolbar reads as floating in dark mode too.
+                colors = FloatingToolbarDefaults.standardFloatingToolbarColors(
+                    toolbarContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest
+                ),
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+            ) {
                 IconButton(onClick = onUndo, enabled = strokes.isNotEmpty()) {
                     Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = stringResource(R.string.write_undo))
                 }
@@ -163,12 +172,15 @@ internal fun WriteContent(
                 ) {
                     Icon(Icons.Filled.DeleteSweep, contentDescription = stringResource(R.string.write_clear))
                 }
-                Spacer(Modifier.weight(1f))
-                Button(onClick = onSolve, enabled = strokes.isNotEmpty()) {
-                    Icon(Icons.Filled.Assistant, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.ai_menu_title))
-                }
+            }
+            Button(
+                onClick = onSolve,
+                enabled = strokes.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Filled.Assistant, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                Text(stringResource(R.string.ai_menu_title))
             }
         }
     }
@@ -198,7 +210,7 @@ private fun InkPad(
     val latestOnStroke by rememberUpdatedState(onStroke)
     val latestOnErase by rememberUpdatedState(onErase)
     val latestOnStylusSeen by rememberUpdatedState(onStylusSeen)
-    val shape = RoundedCornerShape(24.dp)
+    val shape = MaterialTheme.shapes.extraLarge
 
     Box(
         modifier = modifier
