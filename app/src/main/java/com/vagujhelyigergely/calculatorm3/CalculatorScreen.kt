@@ -12,7 +12,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
@@ -1019,6 +1019,7 @@ internal object CalculatorTestTags {
     const val HISTORY_LABEL = "calc_history_label"
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun CalcButtonView(
     button: CalcButton,
@@ -1081,7 +1082,19 @@ fun CalcButtonView(
         }
     }
 
-    val shape = if (compact) RoundedCornerShape(16.dp) else CircleShape
+    // Material 3 Expressive keys: pressing one squares its corners a little (a shape morph), on
+    // top of the springy shrink, so every press visibly answers the touch.
+    val corner by animateDpAsState(
+        targetValue = when {
+            compact && isPressed -> 8.dp
+            compact -> 16.dp
+            isPressed -> 24.dp
+            else -> 100.dp // fully round: clamped to half the key
+        },
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "buttonCorner"
+    )
+    val shape = RoundedCornerShape(corner)
 
     Surface(
         onClick = onClick,
@@ -1193,8 +1206,8 @@ fun HistorySheet(
                 Text(
                     text = stringResource(R.string.history),
                     style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Medium,
-                    color = colorScheme.onSurface
+                    color = colorScheme.onSurface,
+                    modifier = Modifier.padding(vertical = 12.dp)
                 )
                 if (showingAi && openAi == null && !aiHistory.isNullOrEmpty()) {
                     // Pictures go too, so this one asks first.
@@ -1250,35 +1263,27 @@ fun HistorySheet(
                     )
                 }
             } else if (historyList.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 48.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = stringResource(R.string.no_history_yet),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = colorScheme.outline
-                    )
-                }
+                com.vagujhelyigergely.calculatorm3.camera.AiEmptyState(
+                    icon = Icons.Default.AccessTime,
+                    text = stringResource(R.string.no_history_yet)
+                )
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 16.dp)
+                    contentPadding = PaddingValues(horizontal = 12.dp)
                 ) {
                     items(historyList) { entry ->
                         Surface(
+                            onClick = { onEntryClick(entry) },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(vertical = 2.dp),
-                            shape = RoundedCornerShape(16.dp),
+                            shape = MaterialTheme.shapes.large,
                             color = Color.Transparent
                         ) {
                             Column(
                                 modifier = Modifier
-                                    .clickable { onEntryClick(entry) }
-                                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
                                 horizontalAlignment = Alignment.End
                             ) {
                                 Text(

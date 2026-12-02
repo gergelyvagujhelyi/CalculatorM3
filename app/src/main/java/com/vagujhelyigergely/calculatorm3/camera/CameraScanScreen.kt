@@ -1,4 +1,8 @@
-@file:OptIn(ExperimentalSharedTransitionApi::class, ExperimentalMaterial3Api::class)
+@file:OptIn(
+    ExperimentalSharedTransitionApi::class,
+    ExperimentalMaterial3Api::class,
+    ExperimentalMaterial3ExpressiveApi::class
+)
 
 package com.vagujhelyigergely.calculatorm3.camera
 
@@ -49,6 +53,10 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material.icons.outlined.CloudDownload
+import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.Icons
 import androidx.compose.ui.platform.testTag
 import androidx.compose.material.icons.filled.Info
@@ -62,6 +70,9 @@ import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Psychology
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -666,6 +677,8 @@ private fun ProcessingContent(
             // Abort a slow or wrong generation and return to capture. Stop is prompt during token
             // generation; during the initial image prefill it takes effect at the next boundary.
             OutlinedButton(onClick = onStop) {
+                Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                 Text(stringResource(R.string.stop))
             }
         }
@@ -916,7 +929,7 @@ internal fun SuccessContent(
                 .fillMaxWidth()
                 .verticalScroll(scroll)
                 .padding(horizontal = 24.dp)
-                .padding(top = 72.dp, bottom = 32.dp),
+                .padding(top = 8.dp, bottom = 32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
@@ -926,10 +939,10 @@ internal fun SuccessContent(
             )
             // The model's full answer (markdown + LaTeX). Shares the "answer-card" bounds with
             // the Processing card, so the streaming text morphs into this result.
-            AiCard(modifier = Modifier.fillMaxWidth().aiSharedBounds("answer-card")) {
+            AiCard(modifier = Modifier.fillMaxWidth().aiSharedBounds("answer-card"), colors = answerCardColors()) {
                 MarkdownLatexText(
                     text = rawResponse.trim(),
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(16.dp)
@@ -940,8 +953,10 @@ internal fun SuccessContent(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedButton(onClick = onRetry) {
+                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                     Text(stringResource(R.string.retry))
                 }
                 Button(onClick = onUse) {
@@ -992,7 +1007,7 @@ internal fun ErrorContent(
                 .fillMaxWidth()
                 .verticalScroll(scroll)
                 .padding(horizontal = 24.dp)
-                .padding(top = 72.dp, bottom = 32.dp),
+                .padding(top = 8.dp, bottom = 32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
@@ -1007,20 +1022,17 @@ internal fun ErrorContent(
                     title = stringResource(R.string.recognition_error),
                     subtitle = message,
                     icon = Icons.Default.ErrorOutline,
-                    tint = MaterialTheme.colorScheme.error,
-                    titleColor = MaterialTheme.colorScheme.error
+                    error = true
                 )
             }
             if (!rawResponse.isNullOrBlank()) {
                 TextButton(onClick = { showRaw = !showRaw }) {
-                    Text(
-                        text = stringResource(R.string.raw_model_output),
-                        style = MaterialTheme.typography.bodySmall
-                    )
+                    Text(text = stringResource(R.string.raw_model_output))
+                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                     Icon(
                         imageVector = if (showRaw) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                         contentDescription = null,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(ButtonDefaults.IconSize)
                     )
                 }
                 AnimatedVisibility(visible = showRaw) {
@@ -1038,6 +1050,8 @@ internal fun ErrorContent(
                 }
             }
             OutlinedButton(onClick = onRetry) {
+                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                 Text(stringResource(R.string.retry))
             }
             CompositionLocalProvider(LocalEndFollower provides follower) { extra() }
@@ -1075,7 +1089,7 @@ internal fun ModelUnusableContent(
                     model.displayName, model.totalSizeDisplay
                 ),
                 icon = Icons.Default.ErrorOutline,
-                tint = MaterialTheme.colorScheme.error
+                error = true
             )
             if (detail.isNotBlank()) {
                 Text(
@@ -1085,7 +1099,7 @@ internal fun ModelUnusableContent(
                     textAlign = TextAlign.Center
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (!missing) {
                     OutlinedButton(onClick = onRetry) {
                         Text(stringResource(R.string.retry))
@@ -1163,45 +1177,40 @@ private fun ModelSelectionContent(
             // list fills the screen and items scroll behind the translucent nav bar, while the
             // first/last items stay clear of the app bar and system bars (incl. landscape cutouts).
             contentPadding = PaddingValues(
-                start = 24.dp + innerPadding.calculateStartPadding(LocalLayoutDirection.current),
-                end = 24.dp + innerPadding.calculateEndPadding(LocalLayoutDirection.current),
-                top = 8.dp + innerPadding.calculateTopPadding(),
+                start = 16.dp + innerPadding.calculateStartPadding(LocalLayoutDirection.current),
+                end = 16.dp + innerPadding.calculateEndPadding(LocalLayoutDirection.current),
+                top = innerPadding.calculateTopPadding(),
                 bottom = 24.dp + innerPadding.calculateBottomPadding()
-            ),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            )
         ) {
+            // Material 3 Expressive settings: each section is a heading over a group of
+            // connected tiles (rounded at the group's ends, a hairline gap between them).
             item { SettingsSectionHeader(stringResource(R.string.ai_settings_model)) }
             item {
-                AiHint(
+                Text(
                     text = stringResource(R.string.choose_model_description, deviceRamGb),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 4.dp)
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp)
                 )
             }
-            if (gemma4Models.isNotEmpty()) {
-                item { ModelGroupHeader(stringResource(R.string.models_group_gemma4)) }
-                items(gemma4Models, key = { it.id }) { model ->
-                    ModelCard(model, model in downloadedModels, model == selectedModel,
-                        model.minRamGb > deviceRamGb, deviceRamGb, onSelectModel, onDownloadModel,
-                        isRecommended = model == recommended)
-                }
-            }
-            if (loginModels.isNotEmpty()) {
-                item { ModelGroupHeader(stringResource(R.string.models_group_login)) }
-                items(loginModels, key = { it.id }) { model ->
-                    ModelCard(model, model in downloadedModels, model == selectedModel,
-                        model.minRamGb > deviceRamGb, deviceRamGb, onSelectModel, onDownloadModel,
-                        isRecommended = model == recommended)
+            listOf(
+                R.string.models_group_gemma4 to gemma4Models,
+                R.string.models_group_login to loginModels
+            ).filter { it.second.isNotEmpty() }.forEach { (groupName, models) ->
+                item(key = groupName) {
+                    ModelGroupHeader(stringResource(groupName))
+                    SettingsGroup {
+                        models.forEachIndexed { index, model ->
+                            ModelCard(model, model in downloadedModels, model == selectedModel,
+                                model.minRamGb > deviceRamGb, deviceRamGb, onSelectModel, onDownloadModel,
+                                isRecommended = model == recommended, index = index, count = models.size)
+                        }
+                    }
                 }
             }
             // Below the fold on most phones; the scroll bar shows the page goes on.
-            item {
-                SettingsSectionHeader(
-                    stringResource(R.string.ai_settings_speed),
-                    modifier = Modifier.padding(top = 16.dp)
-                )
-            }
+            item { SettingsSectionHeader(stringResource(R.string.ai_settings_speed)) }
             item {
                 // Disabled rather than hidden for models without it, so it doesn't seem to vanish.
                 ScanQualitySwitch(
@@ -1211,29 +1220,37 @@ private fun ModelSelectionContent(
                 )
             }
             if (answerLanguageChoice) {
-                item {
-                    SettingsSectionHeader(
-                        stringResource(R.string.ai_settings_answer_language),
-                        modifier = Modifier.padding(top = 16.dp)
-                    )
-                }
+                item { SettingsSectionHeader(stringResource(R.string.ai_settings_answer_language)) }
                 item {
                     AnswerLanguageSetting(
                         answerInAppLanguage, appLanguageName, onAnswerInAppLanguageChange,
-                        downloadSize = translationDownloadSize, status = translationStatus
+                        downloadSize = translationDownloadSize, status = translationStatus,
+                        grouped = true
                     )
                 }
             }
-            item {
-                SettingsSectionHeader(
-                    stringResource(R.string.ai_settings_button),
-                    modifier = Modifier.padding(top = 16.dp)
-                )
-            }
+            item { SettingsSectionHeader(stringResource(R.string.ai_settings_button)) }
             item { AiButtonSetting(showAiButton, onShowAiButtonChange) }
         }
     }
 }
+
+/** A group of connected settings tiles, a hairline gap apart. */
+@Composable
+private fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+        content = content
+    )
+}
+
+/** The tiles' colours: a tonal container on the page's surface; the selected one in secondary. */
+@Composable
+private fun settingsTileColors(): ListItemColors = ListItemDefaults.segmentedColors(
+    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+    selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer
+)
 
 /**
  * "Answer language": English (the default, where the on-device model works best) or the app's
@@ -1248,46 +1265,70 @@ internal fun AnswerLanguageSetting(
     onChange: (Boolean) -> Unit,
     downloadSize: Long? = null,
     status: ScanViewModel.TranslationStatus? = null,
+    /** As a group of settings tiles (the settings page); plain radio rows in a dialog. */
+    grouped: Boolean = false,
 ) {
     val context = LocalContext.current
-    Column(Modifier.selectableGroup()) {
-        AnswerLanguageOption(
-            selected = !inAppLanguage,
-            title = stringResource(R.string.ai_answer_english),
-            hint = stringResource(R.string.ai_answer_english_hint),
-            onClick = { onChange(false) }
-        )
-        AnswerLanguageOption(
-            selected = inAppLanguage,
-            title = appLanguageName,
-            hint = stringResource(R.string.ai_answer_app_hint),
-            onClick = { onChange(true) }
-        ) {
-            when {
-                status is ScanViewModel.TranslationStatus.Downloading -> {
-                    val fraction = if (status.total > 0) status.downloaded.toFloat() / status.total else 0f
-                    LinearProgressIndicator(
-                        progress = { fraction },
-                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
-                    )
-                    Text(
-                        stringResource(R.string.ai_translation_downloading, (fraction * 100).toInt()),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 4.dp)
-                    )
-                }
-                status == ScanViewModel.TranslationStatus.Failed -> Text(
-                    stringResource(R.string.ai_translation_failed),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(top = 2.dp)
+    val appLanguageExtra: @Composable ColumnScope.() -> Unit = {
+        when {
+            status is ScanViewModel.TranslationStatus.Downloading -> {
+                val fraction = if (status.total > 0) status.downloaded.toFloat() / status.total else 0f
+                LinearWavyProgressIndicator(
+                    progress = { fraction },
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
                 )
-                downloadSize != null -> Text(
-                    stringResource(R.string.ai_translation_size, Formatter.formatShortFileSize(context, downloadSize)),
+                Text(
+                    stringResource(R.string.ai_translation_downloading, (fraction * 100).toInt()),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 2.dp)
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
+            status == ScanViewModel.TranslationStatus.Failed -> Text(
+                stringResource(R.string.ai_translation_failed),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(top = 2.dp)
+            )
+            downloadSize != null -> Text(
+                stringResource(R.string.ai_translation_size, Formatter.formatShortFileSize(context, downloadSize)),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 2.dp)
+            )
+        }
+    }
+    val options = listOf(
+        Triple(!inAppLanguage, stringResource(R.string.ai_answer_english), stringResource(R.string.ai_answer_english_hint)),
+        Triple(inAppLanguage, appLanguageName, stringResource(R.string.ai_answer_app_hint)),
+    )
+    if (grouped) {
+        SettingsGroup {
+            options.forEachIndexed { index, (selected, title, hint) ->
+                SegmentedListItem(
+                    selected = selected,
+                    onClick = { onChange(index == 1) },
+                    shapes = ListItemDefaults.segmentedShapes(index, options.size),
+                    colors = settingsTileColors(),
+                    leadingContent = { RadioButton(selected = selected, onClick = null) },
+                    supportingContent = {
+                        Column {
+                            Text(hint)
+                            if (index == 1) appLanguageExtra()
+                        }
+                    }
+                ) { Text(title) }
+            }
+        }
+    } else {
+        Column(Modifier.selectableGroup()) {
+            options.forEachIndexed { index, (selected, title, hint) ->
+                AnswerLanguageOption(
+                    selected = selected,
+                    title = title,
+                    hint = hint,
+                    onClick = { onChange(index == 1) },
+                    extra = if (index == 1) appLanguageExtra else ({})
                 )
             }
         }
@@ -1305,6 +1346,7 @@ private fun AnswerLanguageOption(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(MaterialTheme.shapes.medium)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -1324,45 +1366,45 @@ private fun AnswerLanguageOption(
  */
 @Composable
 internal fun AiButtonSetting(show: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .toggleable(value = show, role = Role.Switch, onValueChange = onChange),
-        verticalAlignment = Alignment.CenterVertically
+    SegmentedListItem(
+        checked = show,
+        onCheckedChange = onChange,
+        shapes = ListItemDefaults.segmentedShapes(0, 1),
+        // A switch row keeps its colour either way: the switch itself shows the state.
+        colors = ListItemDefaults.segmentedColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            selectedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+        ),
+        supportingContent = { Text(stringResource(R.string.ai_settings_show_button_hint)) },
+        trailingContent = { Switch(checked = show, onCheckedChange = null) }
     ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
-            Text(stringResource(R.string.ai_settings_show_button), style = MaterialTheme.typography.bodyLarge)
-            Text(
-                stringResource(R.string.ai_settings_show_button_hint),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        Switch(checked = show, onCheckedChange = null)
+        Text(stringResource(R.string.ai_settings_show_button))
     }
 }
 
+/** A settings section's heading: Material 3's list subheader, title-small in the primary colour. */
 @Composable
-private fun SettingsSectionHeader(text: String, modifier: Modifier = Modifier) {
+private fun SettingsSectionHeader(text: String) {
     Text(
         text = text,
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.Bold,
+        style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.primary,
-        modifier = modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp)
     )
 }
 
+/** A group of models within the Model section ("Gemma 4", "Needs HuggingFace login"). */
 @Composable
 private fun ModelGroupHeader(text: String) {
     Text(
         text = text,
-        style = MaterialTheme.typography.titleSmall,
-        fontWeight = FontWeight.Bold,
+        style = MaterialTheme.typography.labelLarge,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 8.dp)
+            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp)
     )
 }
 
@@ -1376,83 +1418,35 @@ internal fun ModelCard(
     onSelectModel: (AiModel) -> Unit,
     onDownloadModel: (AiModel) -> Unit,
     /** Labelled "Recommended": the biggest current model this device can run. */
-    isRecommended: Boolean = false
+    isRecommended: Boolean = false,
+    /** Its place in its group of tiles, for the group's rounded ends. */
+    index: Int = 0,
+    count: Int = 1,
 ) {
     val haptic = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    // Press feedback mirroring the calculator buttons: a subtle spring scale + haptic.
+    // A haptic tick on press, like the calculator keys; the tile's shape morphs on its own.
     LaunchedEffect(isPressed) {
         if (isPressed) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.97f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-        label = "modelCardScale"
-    )
-    val containerColor by animateColorAsState(
-        targetValue = when {
-            tooLarge -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.3f)
-            isSelected -> MaterialTheme.colorScheme.secondaryContainer
-            else -> MaterialTheme.colorScheme.surfaceContainerHigh
-        },
-        label = "modelCardColor"
-    )
 
-    OutlinedCard(
+    SegmentedListItem(
+        selected = isSelected,
         onClick = {
             when {
                 isDownloaded -> onSelectModel(model)
-                tooLarge -> Unit  // can't run on this device — the card shows why
+                tooLarge -> Unit  // can't run on this device — the tile shows why
                 else -> onDownloadModel(model)
             }
         },
+        shapes = ListItemDefaults.segmentedShapes(index, count),
+        colors = settingsTileColors(),
         interactionSource = interactionSource,
-        modifier = Modifier
-            .fillMaxWidth()
-            .graphicsLayer { scaleX = scale; scaleY = scale },
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.outlinedCardColors(containerColor = containerColor),
-        border = if (isSelected)
-            BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
-        else
-            CardDefaults.outlinedCardBorder()
-    ) {
-        Row(
-            modifier = Modifier
-                .padding(16.dp)
-                .fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = model.displayName,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    if (isRecommended) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.primary
-                        ) {
-                            Text(
-                                text = stringResource(R.string.model_recommended),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-                }
-                Text(
-                    text = stringResource(model.descriptionRes),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+        modifier = Modifier.fillMaxWidth(),
+        supportingContent = {
+            Column {
+                Text(stringResource(model.descriptionRes))
                 Text(
                     // Downloaded: say so. Not yet: the download size, plus the RAM it needs
                     // unless the red line below already says that.
@@ -1462,37 +1456,49 @@ internal fun ModelCard(
                         else -> stringResource(
                             R.string.model_size_download_ram, model.totalSizeDisplay, model.minRamGb
                         )
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    }
                 )
                 if (tooLarge) {
                     Text(
                         text = stringResource(R.string.model_too_large, model.minRamGb, deviceRamGb),
-                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Medium
                     )
                 }
             }
-            Spacer(modifier = Modifier.width(8.dp))
+        },
+        trailingContent = {
             if (isDownloaded) {
                 Icon(
-                    imageVector = Icons.Default.CheckCircle,
+                    imageVector = if (isSelected) Icons.Default.CheckCircle else Icons.Outlined.CheckCircle,
                     contentDescription = stringResource(R.string.downloaded),
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(24.dp)
+                    tint = if (isSelected) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
                 Icon(
-                    imageVector = Icons.Default.CloudDownload,
+                    imageVector = Icons.Outlined.CloudDownload,
                     contentDescription = stringResource(R.string.download_model),
-                    tint = if (tooLarge)
-                        MaterialTheme.colorScheme.error
-                    else
-                        MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(24.dp)
+                    tint = if (tooLarge) MaterialTheme.colorScheme.error
+                        else MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+        }
+    ) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            itemVerticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(text = model.displayName, fontWeight = FontWeight.Medium)
+            if (isRecommended) {
+                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary) {
+                    Text(
+                        text = stringResource(R.string.model_recommended),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                }
             }
         }
     }
@@ -1517,9 +1523,9 @@ internal fun MobileDataWarningContent(
                 title = stringResource(R.string.mobile_data_title),
                 subtitle = stringResource(R.string.mobile_data_description, model.totalSizeDisplay),
                 icon = Icons.Default.ErrorOutline,
-                tint = MaterialTheme.colorScheme.error
+                error = true
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedButton(onClick = onCancel) {
                     Text(stringResource(R.string.cancel))
                 }
@@ -1579,7 +1585,7 @@ private fun AuthErrorContent(
                     title = stringResource(R.string.license_required_title),
                     subtitle = stringResource(R.string.license_required_description, model.displayName),
                     icon = Icons.Default.ErrorOutline,
-                    tint = MaterialTheme.colorScheme.error
+                    error = true
                 )
                 Button(onClick = {
                     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(model.licenseUrl)))
@@ -1591,7 +1597,7 @@ private fun AuthErrorContent(
                     title = stringResource(R.string.token_invalid_title),
                     subtitle = stringResource(R.string.token_invalid_description),
                     icon = Icons.Default.ErrorOutline,
-                    tint = MaterialTheme.colorScheme.error
+                    error = true
                 )
                 Button(onClick = onReauth) {
                     Text(stringResource(R.string.sign_in_again))

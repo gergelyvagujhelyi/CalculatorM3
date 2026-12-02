@@ -1,4 +1,8 @@
-@file:OptIn(ExperimentalSharedTransitionApi::class, ExperimentalMaterial3ExpressiveApi::class)
+@file:OptIn(
+    ExperimentalSharedTransitionApi::class,
+    ExperimentalMaterial3ExpressiveApi::class,
+    ExperimentalMaterial3Api::class
+)
 
 package com.vagujhelyigergely.calculatorm3.camera
 
@@ -20,16 +24,25 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.CardColors
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.Card
+import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.toShape
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -59,7 +72,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.zIndex
 import com.vagujhelyigergely.calculatorm3.R
 
 // ---------------------------------------------------------------------------
@@ -117,38 +129,58 @@ internal fun CloseButton(onDismiss: () -> Unit, modifier: Modifier = Modifier) {
 }
 
 /**
- * Common full-screen container: navigation-bar inset, a shared-element close button
- * top-start, and a [content] slot (BoxScope, so callers can center their column).
- * Replaces the Box + CloseButton boilerplate every state used to repeat.
+ * Common full-screen container for every AI screen: a Material 3 full-screen-dialog layout, i.e. a
+ * top app bar with the close (X) as its navigation icon and an optional [title], over a [content]
+ * slot (BoxScope, so callers can centre their column) that sits below the bar and above the
+ * navigation bar. The bar takes on a tint once the content scrolls under it.
  */
 @Composable
 internal fun AiStateScaffold(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     showClose: Boolean = true,
+    /** The screen's name in the app bar; null for screens whose hero already says it. */
+    title: String? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
-    Box(modifier = modifier.fillMaxSize().navigationBarsPadding()) {
-        content()
-        if (showClose) {
-            CloseButton(
-                onDismiss = onDismiss,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .statusBarsPadding()
-                    .padding(8.dp)
-                    .zIndex(1f)
-                    .aiSharedElement("close")
-            )
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    Scaffold(
+        modifier = modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
+        containerColor = MaterialTheme.colorScheme.surface,
+        topBar = {
+            if (showClose) {
+                TopAppBar(
+                    title = {
+                        if (title != null) Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    },
+                    navigationIcon = {
+                        CloseButton(onDismiss = onDismiss, modifier = Modifier.aiSharedElement("close"))
+                    },
+                    scrollBehavior = scrollBehavior,
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer
+                    )
+                )
+            }
         }
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .consumeWindowInsets(innerPadding),
+            content = content
+        )
     }
 }
 
 /**
  * Centered hero header used by most states: a morphing icon-or-loader slot (shared
- * bounds keyed "hero-icon") above a shared title and an optional hint. Because the
- * slot and title keep stable keys across states, switching states animates the hero
- * smoothly instead of cutting.
+ * bounds keyed "hero-icon") above a shared title and an optional hint. The icon sits on an
+ * expressive shape (the AI menu's tiles use the same family), tonal for normal states and the
+ * error container for errors ([error]). Because the slot and title keep stable keys across
+ * states, switching states animates the hero smoothly instead of cutting.
  */
 @Composable
 internal fun AiHero(
@@ -158,9 +190,10 @@ internal fun AiHero(
     subtitle: String? = null,
     loading: Boolean = false,
     pulsing: Boolean = false,
-    tint: Color = MaterialTheme.colorScheme.primary,
-    titleColor: Color = Color.Unspecified,
+    /** An error or warning state: the icon and title in the error colours. */
+    error: Boolean = false,
 ) {
+    val colors = MaterialTheme.colorScheme
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -174,27 +207,39 @@ internal fun AiHero(
                 loading -> AiLoader()
                 icon != null -> {
                     val pulse = if (pulsing) rememberPulseScale() else 1f
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = tint,
+                    Box(
                         modifier = Modifier
-                            .size(56.dp)
+                            .size(HERO_SIZE)
                             .graphicsLayer { scaleX = pulse; scaleY = pulse }
-                    )
+                            .background(
+                                if (error) colors.errorContainer else colors.primaryContainer,
+                                MaterialShapes.Cookie9Sided.toShape()
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = if (error) colors.onErrorContainer else colors.onPrimaryContainer,
+                            modifier = Modifier.size(40.dp)
+                        )
+                    }
                 }
             }
         }
         Text(
             text = title,
-            style = MaterialTheme.typography.titleLarge,
+            style = MaterialTheme.typography.headlineSmall,
             textAlign = TextAlign.Center,
-            color = titleColor,
+            color = if (error) colors.error else Color.Unspecified,
             modifier = Modifier.aiSharedBounds("hero-title")
         )
         if (subtitle != null) AiHint(subtitle)
     }
 }
+
+/** The hero's icon shape and loader, the same size so one morphs into the other. */
+private val HERO_SIZE = 88.dp
 
 /** Standard centered secondary text; animates its size so phase/text swaps grow smoothly. */
 @Composable
@@ -208,20 +253,74 @@ internal fun AiHint(text: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** ElevatedCard wrapper carrying the app's rounded-corner + tonal-surface convention. */
+/**
+ * The app's card: a filled, tonal container (Material 3 separates surfaces by tone, not shadow)
+ * with the large corner shape. [colors] lets the answer use its own, stronger container.
+ */
 @Composable
 internal fun AiCard(
     modifier: Modifier = Modifier,
-    colors: CardColors = CardDefaults.elevatedCardColors(),
+    colors: CardColors = CardDefaults.cardColors(
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    ),
     content: @Composable () -> Unit
 ) {
-    ElevatedCard(
+    Card(
         modifier = modifier,
-        shape = RoundedCornerShape(16.dp),
-        colors = colors,
-        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp)
+        shape = MaterialTheme.shapes.large,
+        colors = colors
     ) {
         content()
+    }
+}
+
+/** The colours of the card holding an answer: the primary container, so the result stands out. */
+@Composable
+internal fun answerCardColors(): CardColors = CardDefaults.cardColors(
+    containerColor = MaterialTheme.colorScheme.primaryContainer,
+    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+)
+
+/**
+ * A section heading on an AI page ("Problem", "Steps", "Ask about this answer"): Material 3's
+ * list-subheader style, title-small in the primary colour.
+ */
+@Composable
+internal fun AiSectionLabel(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = modifier
+    )
+}
+
+/**
+ * An empty list ("No history yet"): an icon on a soft expressive shape above the message,
+ * centred, so the space reads as intentionally empty rather than broken.
+ */
+@Composable
+internal fun AiEmptyState(icon: ImageVector, text: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier.fillMaxWidth().padding(vertical = 40.dp, horizontal = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(72.dp)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialShapes.Cookie9Sided.toShape()),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(32.dp))
+        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
     }
 }
 
@@ -229,10 +328,13 @@ internal fun AiCard(
 // Loaders
 // ---------------------------------------------------------------------------
 
-/** The M3-Expressive morphing loading indicator, sized for the hero slot. */
+/**
+ * The M3-Expressive morphing loading indicator in its tonal container, sized like the hero's
+ * icon shape so the two morph into each other.
+ */
 @Composable
 internal fun AiLoader(modifier: Modifier = Modifier) {
-    LoadingIndicator(modifier = modifier.size(52.dp))
+    ContainedLoadingIndicator(modifier = modifier.size(HERO_SIZE))
 }
 
 /**

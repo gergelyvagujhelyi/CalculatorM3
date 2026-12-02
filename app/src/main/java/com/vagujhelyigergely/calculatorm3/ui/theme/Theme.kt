@@ -108,6 +108,7 @@ private val DarkColorScheme = darkColorScheme(
     surfaceContainerHighest = Color(0xFF3B383E),
 )
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun CalculatorM3Theme(
     darkTheme: Boolean = isSystemInDarkTheme(),
@@ -136,8 +137,11 @@ fun CalculatorM3Theme(
         }
     }
 
-    MaterialTheme(
+    // The Expressive theme: Material 3's expressive motion (springy, physics-based) for every
+    // component, on top of the dynamic or fallback colours. Shapes and type stay the M3 defaults.
+    MaterialExpressiveTheme(
         colorScheme = colorScheme,
+        motionScheme = MotionScheme.expressive(),
         typography = Typography(),
         content = content
     )
