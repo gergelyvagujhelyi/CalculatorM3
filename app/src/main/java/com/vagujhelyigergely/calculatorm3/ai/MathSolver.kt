@@ -206,9 +206,10 @@ object SolverPrompts {
             val odd = answer.split(mark).size % 2 == 0
             answer = when {
                 // The label opened bold ("**Answer: 42**", "**Answer: 42**."): its closer is the
-                // answer's last mark, if that ends a word (not a power: "**Answer: 2**10").
+                // first mark that ends a word (not a power: "**Answer: 2**10"; in "**Answer: 1/4**
+                // or **0.25**" the one after 1/4).
                 label.split(mark).size % 2 == 0 && labelCloser(mark).find(answer) != null -> {
-                    val at = labelCloser(mark).findAll(answer).last().range.first
+                    val at = labelCloser(mark).find(answer)!!.range.first
                     answer.removeRange(at, at + mark.length).trim()
                 }
                 // Bold around the whole value ("Answer: **42**").

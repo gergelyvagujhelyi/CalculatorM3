@@ -216,4 +216,11 @@ class ParseStepsTest {
         assertEquals("", parse("Problem: big\nAnswer: 1,500 × 10^3")!!.usableAnswer)
         assertEquals("1234567", parse("Problem: 1000000 + 234567\n1. 1000000 + 234567 = 1,234,567\nAnswer: 1,234,567")!!.usableAnswer)
     }
+
+    @Test
+    fun `a bold label's closer is the first mark that ends a word`() {
+        val solved = parse("Problem: 1 ÷ 4\n1. 1 ÷ 4 = 0.25\n**Answer: 1/4** or **0.25**")!!
+        assertEquals("1/4 or **0.25**", solved.answer)
+        assertEquals("0.25", solved.usableAnswer)
+    }
 }

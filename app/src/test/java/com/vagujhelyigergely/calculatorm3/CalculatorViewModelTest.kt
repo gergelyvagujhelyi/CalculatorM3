@@ -3353,4 +3353,30 @@ class CalculatorViewModelTest {
         tapEquals()
         assertExpression("-8")
     }
+
+    @Test
+    fun removingAFunctionNeverLeavesAPointNextToAConstantOrBracket() {
+        // "π√(.5)" → "π.5" or "√(5.)π" → "5.π" can't be evaluated; the brackets stay.
+        tap("√", ".", "5")
+        vm.moveCursorTo(0)
+        tap("π")
+        assertExpression("π√(.5)")
+        vm.moveCursorTo(3) // right after "√("
+        tap("⌫")
+        assertExpression("π(.5)")
+        // On its own the root still unwraps: ".5" is fine.
+        tap("AC", "√", ".", "5")
+        vm.moveCursorTo(2)
+        tap("⌫")
+        assertExpression(".5")
+    }
+
+    @Test
+    fun aPointIsntTypedRightBeforeABracket() {
+        tap("2", "( )", "3", "( )")
+        assertExpression("2(3)")
+        vm.moveCursorTo(1) // "2|(3)"
+        tap(".")
+        assertExpression("2(3)")
+    }
 }

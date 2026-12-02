@@ -705,10 +705,11 @@ class CalculatorViewModel(
                 val operand = expression.substring(start, end)
                 // π, a percent, a factorial or a closing bracket ends a number, so a point right
                 // after one ("2π.", "5%.") can only produce an invalid expression; so does one right
-                // before π, e or a function ("2.π", "2.sin(30)"), or in E notation ("1E+5000.").
+                // before π, e, a bracket or a function ("2.π", "2.(3)", "2.sin(30)"), or in E
+                // notation ("1E+5000.").
                 val charBefore = expression.getOrNull(cursorPosition - 1)
                 val charAfter = expression.getOrNull(cursorPosition)
-                val beforeConstantOrFunction = charAfter == 'π' || charAfter == 'e' ||
+                val beforeConstantOrFunction = charAfter == 'π' || charAfter == 'e' || charAfter == '(' ||
                     FUNCTION_NAMES.any { expression.startsWith(it, cursorPosition) }
                 if (!operand.contains(".") && !operand.contains('E') && charBefore !in NUMBER_ENDING_CHARS &&
                     !beforeConstantOrFunction
@@ -776,13 +777,14 @@ class CalculatorViewModel(
 
     /**
      * True if a function's brackets can go with it: nothing inside, the group is the whole
-     * expression, or a plain number (no operator or sign) that won't be glued to a number on
-     * either side ("2√(9)" would become 29, "√(9)5" 95).
+     * expression, or a plain number (no operator or sign, no point at either end: "π.5") that
+     * won't be glued to a number on either side ("2√(9)" would become 29, "√(9)5" 95).
      */
     private fun canDropBrackets(nameStart: Int, close: Int?, content: String): Boolean {
         if (content.isEmpty()) return true
         if (nameStart == 0 && (close == null || close == expression.lastIndex)) return true
         if (!content.all { it.isDigit() || it == '.' || it == 'π' || it == 'e' }) return false
+        if (content.first() == '.' || content.last() == '.') return false
         fun numeric(c: Char?) = c != null && (c.isDigit() || c == '.')
         val gluedLeft = numeric(expression.getOrNull(nameStart - 1)) && numeric(content.first())
         val gluedRight = close != null && numeric(expression.getOrNull(close + 1)) && numeric(content.last())
