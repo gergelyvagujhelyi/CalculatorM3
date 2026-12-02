@@ -1342,6 +1342,54 @@ class CalculatorViewModelTest {
     }
 
     @Test
+    fun signToggleBetweenRootAndBracketTogglesBack() {
+        tap("9", "√")
+        vm.moveCursorTo(1) // "√|(9)"
+        tap("+/−")
+        assertExpression("-√(9)")
+        tap("+/−")
+        assertExpression("√(9)")
+        tap("AC", "9", "√")
+        vm.moveCursorTo(0)
+        tap("1", "+")
+        vm.moveCursorTo(3) // "1+√|(9)"
+        tap("+/−")
+        assertExpression("1+-√(9)")
+        tap("+/−")
+        assertExpression("1+√(9)")
+    }
+
+    @Test
+    fun theKeypadMinusAfterAnEIsTheExponentsSign() {
+        // "1E+5000−2" → ⌫ back to "1E−2": it reads as 0.01, not 1 − 2.
+        vm.loadHistoryEntry(HistoryEntry("10^5000", "1E+5000"))
+        tap("−", "2")
+        assertExpression("1E+5000−2")
+        vm.moveCursorTo(7)
+        repeat(5) { tap("⌫") }
+        assertExpression("1E−2")
+        assertResult("0.01")
+        // It counts as a sign already: − there adds no second one.
+        tap("−")
+        assertExpression("1E−2")
+        tapEquals()
+        assertExpression("0.01")
+    }
+
+    @Test
+    fun removingAFunctionBeforeALonePointKeepsTheCursorBeforeItsZero() {
+        // "π√(.5)" → ⌫ after "√(" gives "π0.5": typing goes before the 0, as for "π5.5" → "π0.5".
+        tap("√", ".", "5")
+        vm.moveCursorTo(0)
+        tap("π")
+        assertExpression("π√(.5)")
+        vm.moveCursorTo(3)
+        tap("⌫")
+        assertExpression("π0.5")
+        assertEquals(1, vm.cursorPosition)
+    }
+
+    @Test
     fun keysWorkBetweenANumberInENotationAndAFunction() {
         vm.loadHistoryEntry(HistoryEntry("10^5000", "1E+5000"))
         tap("sin", "3", "0")

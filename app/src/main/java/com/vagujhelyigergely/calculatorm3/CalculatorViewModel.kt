@@ -373,7 +373,8 @@ class CalculatorViewModel(
         private const val MAX_EXACT_POW_EXPONENT = 999_999_999
 
         /** An E after a number's digits with no exponent digits after it (and its sign, if any). */
-        private val unfinishedExponent = Regex("(?<=[\\d.])E(?![+-]?\\d)[+-]?")
+        // The keypad's "−" counts as the sign too: "1E−2" is 0.01, as the tokenizer reads it.
+        private val unfinishedExponent = Regex("(?<=[\\d.])E(?![+\\-−]?\\d)[+\\-−]?")
 
         /** Keys that still work inside a number in E notation (see [insideENotation]). */
         private val E_NOTATION_SAFE_LABELS = setOf("0", "1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "⌫", "=", "AC", "+/−")
@@ -501,10 +502,13 @@ class CalculatorViewModel(
     /** The "+" or "-" at [i] is the sign of an exponent: "1E+5000". */
     private fun isExponentSign(i: Int): Boolean = isExponentSign(expression, i)
 
-    /** The "+" or "-" at [i] of [expr] follows the E of a number: "1E+5000", "1.E+5000". */
+    /**
+     * The "+", "-" or "−" at [i] of [expr] follows the E of a number: "1E+5000", "1.E+5000", and
+     * "1E−2" (left by deleting, read as 0.01 like "1E-2").
+     */
     private fun isExponentSign(expr: String, i: Int): Boolean {
         val c = expr.getOrNull(i)
-        return (c == '+' || c == '-') && expr.getOrNull(i - 1) == 'E' && hasMantissaBefore(expr, i - 1)
+        return (c == '+' || c == '-' || c == '−') && expr.getOrNull(i - 1) == 'E' && hasMantissaBefore(expr, i - 1)
     }
 
     /** Digits (and at most a point) end right before index [e] of [expr]: "1E", "1.E", ".5E", not ".E". */
@@ -589,7 +593,7 @@ class CalculatorViewModel(
         // Right after an E with no sign yet ("1E|5", "1E|"), − and + type the exponent's sign:
         // an ASCII "-" or "+", the only ones an exponent takes.
         if ((label == "−" || label == "+") && expression.getOrNull(cursorPosition - 1) == 'E' &&
-            hasMantissaBefore(expression, cursorPosition - 1) && expression.getOrNull(cursorPosition) !in setOf('+', '-')
+            hasMantissaBefore(expression, cursorPosition - 1) && !isExponentSign(cursorPosition)
         ) {
             insertAtCursor(if (label == "−") "-" else "+")
             updatePreview()
@@ -627,7 +631,8 @@ class CalculatorViewModel(
                             expression.getOrNull(cursorPosition) != '(' -> {
                             val nameStart = cursorPosition - (nameBefore ?: "√").length
                             expression = expression.removeRange(nameStart, cursorPosition)
-                            cursorPosition = nameStart + keepSignedFactor(nameStart) + repairJoin(nameStart)
+                            val shift = keepSignedFactor(nameStart) + repairJoin(nameStart)
+                            cursorPosition = nameStart + beforeAddedZero(nameStart, shift)
                         }
                         nameBefore != null ->
                             removeFunction(cursorPosition - nameBefore.length, cursorPosition, FunctionEdge.NAME)
@@ -723,7 +728,9 @@ class CalculatorViewModel(
                             val function = if (ch == '(') functionBefore(expression, operandStart) else null
                             val start = operandStart - (function?.length ?: 0)
                             val before = expression.getOrNull(start - 1)
-                            if (function != null && before != null &&
+                            if (function != null && before == '-' && !isBinaryMinus(start - 1)) {
+                                start - 1 // "-√|(9)": the sign already there is removed again
+                            } else if (function != null && before != null &&
                                 (before.isDigit() || before == '.' || before in NUMBER_ENDING_CHARS)
                             ) {
                                 // "2√|(9)" is 2 × √9: "2-√(9)" would subtract, so negate the product.
@@ -924,7 +931,7 @@ class CalculatorViewModel(
             val left = repairJoin(nameStart)
             val contentEnd = nameStart + left + content.length
             val right = if (content.isEmpty()) 0 else repairJoin(contentEnd)
-            cursorPosition = if (edge == FunctionEdge.CLOSE) contentEnd + minOf(right, 0) else nameStart + left
+            cursorPosition = if (edge == FunctionEdge.CLOSE) contentEnd + minOf(right, 0) else nameStart + beforeAddedZero(nameStart, left)
         } else {
             expression = expression.removeRange(nameStart, open)
             val left = repairJoin(nameStart) // only a point before the bracket goes: "2.(" → "2("
@@ -935,6 +942,13 @@ class CalculatorViewModel(
             }
         }
     }
+
+    /**
+     * [shift] from [repairJoin] at [at] for placing the cursor: a "0" it put before a lone point
+     * ("π.5" → "π0.5") starts the number, so the cursor stays before it, as typing would expect.
+     */
+    private fun beforeAddedZero(at: Int, shift: Int) =
+        if (shift == 1 && expression.getOrNull(at) == '0' && expression.getOrNull(at + 1) == '.') 0 else shift
 
     /**
      * Keeps the expression readable where two pieces meet at [at] after something was removed
