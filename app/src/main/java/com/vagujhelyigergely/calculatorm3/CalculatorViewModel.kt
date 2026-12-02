@@ -586,6 +586,16 @@ class CalculatorViewModel(
             }
         }
         if (label == "AC" || label == "=") typingInRoot = false
+        // Right after an E with no sign yet ("1E|5", "1E|"), − and + type the exponent's sign:
+        // an ASCII "-" or "+", the only ones an exponent takes.
+        if ((label == "−" || label == "+") && expression.getOrNull(cursorPosition - 1) == 'E' &&
+            hasMantissaBefore(expression, cursorPosition - 1) && expression.getOrNull(cursorPosition) !in setOf('+', '-')
+        ) {
+            insertAtCursor(if (label == "−") "-" else "+")
+            updatePreview()
+            saveState()
+            return
+        }
         if (insideENotation() &&
             // Between the E and its sign ("1E|+5000") not even a digit: "1E7+5000" adds 5000.
             (label !in E_NOTATION_SAFE_LABELS || (isExponentSign(cursorPosition) && label.length == 1 && label[0].isDigit()))

@@ -3593,6 +3593,24 @@ class CalculatorViewModelTest {
     }
 
     @Test
+    fun anExponentSignCanBeTypedBackRightAfterTheE() {
+        // "1E-5" → ⌫ on the sign → "1E|5": − puts the sign back (an ASCII "-", the one an
+        // exponent takes), + too; other keys still do nothing there.
+        vm.setExpressionFromScan("1E-5")
+        vm.moveCursorTo(3)
+        tap("⌫")
+        assertExpression("1E5")
+        tap("−")
+        assertExpression("1E-5")
+        tap("⌫", "+")
+        assertExpression("1E+5")
+        tap("⌫", "×")
+        assertExpression("1E5")
+        tap("−", "=")
+        assertExpression("0.00001")
+    }
+
+    @Test
     fun backspaceOnTheEOfASignedExponentIsRefused() {
         // "1E|+5000" → "1+5000" would add 5000 to 1.
         vm.loadHistoryEntry(HistoryEntry("10^5000", "1E+5000"))
