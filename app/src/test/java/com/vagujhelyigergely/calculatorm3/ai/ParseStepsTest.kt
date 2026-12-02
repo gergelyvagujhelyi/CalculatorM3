@@ -129,7 +129,8 @@ class ParseStepsTest {
     @Test
     fun `an answer written with a Unicode minus or separators is offered for Use`() {
         assertEquals("-5", parse("Problem: 3 − 8\n1. 3 − 8 = −5\nAnswer: −5")!!.usableAnswer)
-        assertEquals("1234", parse("Problem: 1000 + 234\n1. 1000 + 234 = 1,234\nAnswer: 1,234")!!.usableAnswer)
+        assertEquals("1234567", parse("Problem: 1000000 + 234567\n1. 1000000 + 234567 = 1,234,567\nAnswer: 1,234,567")!!.usableAnswer)
+        assertEquals("1234.5", parse("Problem: 1000 + 234.5\n1. 1000 + 234.5 = 1,234.5\nAnswer: 1,234.5")!!.usableAnswer)
         assertEquals("0.5", parse("Problem: 1 ÷ 2\n1. 1 ÷ 2 = 0,5\nAnswer: 0,5")!!.usableAnswer)
         // Still not a number on its own:
         assertEquals("", parse("Problem: 5/4 as a mixed number\nAnswer: 1 1/4")!!.usableAnswer)
@@ -174,5 +175,14 @@ class ParseStepsTest {
         assertEquals("2**10", solved.answer)
         assertEquals("", solved.usableAnswer)
         assertEquals("5 ** 2", parse("Problem: 5 squared\nAnswer: 5 ** 2")!!.answer)
+    }
+
+    @Test
+    fun `a single comma group could be a decimal comma, so it isn't offered for Use`() {
+        // 1,500 is 1500 in English but 1.5 with a decimal comma; Use mustn't guess.
+        val solved = parse("Problem: 3 ÷ 2\n1. 3 ÷ 2 = 1,500\nAnswer: 1,500")!!
+        assertEquals("1,500", solved.answer)
+        assertEquals("", solved.usableAnswer)
+        assertEquals("", parse("Problem: 1000 + 234\nAnswer: **1,234**")!!.usableAnswer)
     }
 }

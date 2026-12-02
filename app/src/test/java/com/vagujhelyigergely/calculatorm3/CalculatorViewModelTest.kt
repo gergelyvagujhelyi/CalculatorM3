@@ -3154,23 +3154,6 @@ class CalculatorViewModelTest {
     }
 
     @Test
-    fun wholeProductsQuotientsAndPowersStayExact() {
-        // Rounded to 34 digits, these printed as integers with made-up trailing zeros.
-        tap("4", "0", "!", "×", "1")
-        tapEquals()
-        assertExpression("815915283247897734345611269596115894272000000000")
-        tap("÷", "4", "0")
-        tapEquals()
-        assertExpression("20397882081197443358640281739902897356800000000") // 39!
-        tap("AC", "2", "^", "2", "0", "0")
-        tapEquals()
-        assertExpression("1606938044258990275541962092341162602522202993782792835301376")
-        tap("AC", "2", "^", "1", "0", "+/−")
-        tapEquals()
-        assertExpression("0.0009765625")
-    }
-
-    @Test
     fun inexactQuotientsAndHugePowersStillRound() {
         tap("1", "÷", "3")
         tapEquals()
@@ -3199,7 +3182,7 @@ class CalculatorViewModelTest {
 
     @Test
     fun roundingErrorOfRootsAndTrigStillCancels() {
-        // Exact × and ^ apply to whole numbers only: a rounded √2 multiplied exactly left −2.2E-34.
+        // Products of rounded values are rounded too, so their error cancels.
         tap("√", "2", "( )", "×", "√", "2", "( )", "−", "2")
         assertExpression("√(2)×√(2)−2")
         tapEquals()
@@ -3221,7 +3204,7 @@ class CalculatorViewModelTest {
 
     @Test
     fun aRoundedLargeQuotientOrRootIsntTreatedAsExact() {
-        // 10^40 ÷ 7 is rounded but has no fraction digits; multiplying it exactly kept the error.
+        // 10^40 ÷ 7 is rounded but has no fraction digits; it must still be multiplied with rounding.
         tap("1", "0", "^", "4", "0", "÷", "7", "×", "7", "−", "1", "0", "^", "4", "0")
         tapEquals()
         assertExpression("0")
@@ -3232,32 +3215,39 @@ class CalculatorViewModelTest {
     }
 
     @Test
-    fun exactValuesStayExactThroughMixedOperations() {
-        // √16 and 10 ÷ 4 are exact, so products with them stay exact too.
-        tap("√", "1", "6", "( )", "×", "4", "0", "!")
-        tapEquals()
-        assertExpression("3263661132991590937382445078384463577088000000000")
-        tap("AC", "1", "0", "÷", "4", "×", "4", "0", "!")
-        tapEquals()
-        assertExpression("2039788208119744335864028173990289735680000000000")
-    }
-
-    @Test
-    fun exactSpecialValuesOfFunctionsAndPercentStayExact() {
-        // sin 90° = 1, log 1000 = 3 and 10% = 0.1 are exact, so products with them are too.
-        tap("sin", "9", "0", "( )", "×", "4", "0", "!")
-        tapEquals()
-        assertExpression("815915283247897734345611269596115894272000000000")
-        tap("AC", "4", "0", "!", "×", "1", "0", "%")
-        tapEquals()
-        assertExpression("81591528324789773434561126959611589427200000000")
-    }
-
-    @Test
     fun piAndEAreRoundedValuesNotExactOnes() {
         // e is stored to 62 digits; e × 10^61 mustn't print those digits as if they were exact.
         tap("e", "×", "1", "0", "^", "6", "1")
         tapEquals()
         assertExpression("27182818284590452353602874713526620000000000000000000000000000")
+    }
+
+    @Test
+    fun continuingFromARoundedAnswerKeepsRounding() {
+        // The answer of 10^40 ÷ 7 is rounded; × 7 on it must give 10^40 back, as before.
+        tap("1", "0", "^", "4", "0", "÷", "7")
+        tapEquals()
+        tap("×", "7")
+        tapEquals()
+        assertExpression("10000000000000000000000000000000000000000")
+        tap("−", "1", "0", "^", "4", "0")
+        tapEquals()
+        assertExpression("0")
+    }
+
+    @Test
+    fun signToggleRightAfterABracketOrFactorialNegatesTheWholeProduct() {
+        // "(2)sin(30)" multiplies; a "-" after ")" would turn it into (2) − sin(30).
+        tap("( )", "2", "( )", "sin", "3", "0")
+        assertExpression("(2)sin(30)")
+        vm.moveCursorTo(3)
+        tap("+/−")
+        assertExpression("-(2)sin(30)")
+        tap("AC", "( )", "2", "( )", "5")
+        vm.moveCursorTo(3)
+        tap("+/−")
+        assertExpression("-(2)5")
+        tapEquals()
+        assertExpression("-10")
     }
 }
