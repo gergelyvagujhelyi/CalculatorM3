@@ -125,6 +125,12 @@ class SolverPromptsTest {
     }
 
     @Test
+    fun `a power of ten at the end of a working line doesn't join the answer line`() {
+        assertEquals("3E8", SolverPrompts.extractAnswer("1. 3 × 10^8\n3 × 10^8"))
+        assertEquals("3E8", SolverPrompts.parseSteps("Problem: p\n1. 3 × 10^8\nAnswer: 3 × 10^8", "")!!.usableAnswer)
+    }
+
+    @Test
     fun `a comma after a decimal point isn't a thousands separator`() {
         // 1.234,567 is 1234.567 in Europe; dropping the comma made it 1.234567.
         assertEquals("", SolverPrompts.extractAnswer("1000 + 234,567 = 1.234,567"))

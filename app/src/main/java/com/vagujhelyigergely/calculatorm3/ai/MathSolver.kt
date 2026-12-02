@@ -335,9 +335,10 @@ object SolverPrompts {
     // Wrappers around an otherwise plain number: **42**, \boxed{42}, $42$, \(42\), \[42\].
     private val boxed = Regex("\\\\boxed\\{([^{}]*)\\}")
     private val latexDelimiters = Regex("\\\\[()\\[\\]]|\\*\\*|\\$")
-    // "a × 10^b" (also \times, \cdot, ·, *, x, and 10^{b}) → "aEb".
+    // "a × 10^b" (also \times, \cdot, ·, *, x, and 10^{b}) → "aEb", within one line: a working
+    // line ending in "× 10^8" mustn't join the answer line below it.
     private val timesTenPower =
-        Regex("(-?(?:\\d+\\.?\\d*|\\.\\d+))\\s*(?:×|\\\\times|\\\\cdot|·|\\*|x)\\s*10\\^\\{?\\s*([+-]?\\d+)\\s*\\}?")
+        Regex("(-?(?:\\d+\\.?\\d*|\\.\\d+))[ \\t]*(?:×|\\\\times|\\\\cdot|·|\\*|x)[ \\t]*10\\^\\{?[ \\t]*([+-]?\\d+)[ \\t]*\\}?")
     // A number touching one of these is an operand of unfinished math or LaTeX (1/2, 2^10,
     // 12+5, 50%, √2, 2π, 5!, \frac{1}{2}), not a complete answer.
     private const val OPERAND_NEIGHBORS = "+-*/^×÷·%√π!{}\\_"

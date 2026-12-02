@@ -502,6 +502,17 @@ class CalculatorViewModel(
         return operandAround(cursorPosition).contains('E')
     }
 
+    /**
+     * After a deletion, an E or an exponent's sign now meets a sign that was an operator
+     * ("1.5E3+2" → "1.5E+2" is 150, not 1502; "1E+5−2" → "1E+−2"): the deletion is refused.
+     */
+    private fun joinsExponentToASign(): Boolean {
+        if (expression.getOrNull(cursorPosition) !in setOf('+', '-', '−')) return false
+        val before = expression.getOrNull(cursorPosition - 1)
+        return (before == 'E' && hasMantissaBefore(expression, cursorPosition - 1)) ||
+            isExponentSign(cursorPosition - 1)
+    }
+
     /** The "+" or "-" at [i] is the sign of an exponent: "1E+5000". */
     private fun isExponentSign(i: Int): Boolean = isExponentSign(expression, i)
 
@@ -669,7 +680,9 @@ class CalculatorViewModel(
                             // ("2.5+.5" → "2.5.5", "1E+5000+.5" → "1E+5000.5").
                             // Also when the repair put back what was deleted (the "0" of "π0.5"):
                             // then the cursor mustn't move either.
-                            if (!unglueDecimalPoint(unreadableBefore) || expression == previous) {
+                            if (!unglueDecimalPoint(unreadableBefore) || expression == previous ||
+                                joinsExponentToASign()
+                            ) {
                                 expression = previous
                                 cursorPosition = previousCursor
                             }
@@ -1005,7 +1018,9 @@ class CalculatorViewModel(
      */
     private fun keepSignedFactor(at: Int): Int {
         val a = expression.getOrNull(at - 1) ?: return 0
-        if (expression.getOrNull(at) != '-' || !(a.isDigit() || a == '.' || a in NUMBER_ENDING_CHARS)) return 0
+        val sign = expression.getOrNull(at)
+        // The keypad's "−" as well as a scanned "-".
+        if ((sign != '-' && sign != '−') || !(a.isDigit() || a == '.' || a in NUMBER_ENDING_CHARS)) return 0
         if (!fitsLengthLimit(expression.length + 1)) return 0
         expression = expression.substring(0, at) + "×" + expression.substring(at)
         return 1

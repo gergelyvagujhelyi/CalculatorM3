@@ -1361,14 +1361,10 @@ class CalculatorViewModelTest {
 
     @Test
     fun theKeypadMinusAfterAnEIsTheExponentsSign() {
-        // "1E+5000−2" → ⌫ back to "1E−2": it reads as 0.01, not 1 − 2.
-        vm.loadHistoryEntry(HistoryEntry("10^5000", "1E+5000"))
-        tap("−", "2")
-        assertExpression("1E+5000−2")
-        vm.moveCursorTo(7)
-        repeat(5) { tap("⌫") }
-        assertExpression("1E−2")
+        // A scanned "1E−2" reads as 0.01, not 1 − 2.
+        vm.setExpressionFromScan("1E−2")
         assertResult("0.01")
+        vm.moveCursorTo(2)
         // It counts as a sign already: − there adds no second one.
         tap("−")
         assertExpression("1E−2")
@@ -1378,12 +1374,8 @@ class CalculatorViewModelTest {
 
     @Test
     fun aSignAfterADanglingEBeforeAConstantOrBracketStaysAnOperator() {
-        // "1E−π" (left by deleting "+5000" from "1E+5000−π") is 1 − π, not the product 1π.
-        vm.loadHistoryEntry(HistoryEntry("10^5000", "1E+5000"))
-        tap("−", "π")
-        vm.moveCursorTo(7)
-        repeat(5) { tap("⌫") }
-        assertExpression("1E−π")
+        // A scanned "1E−π" is 1 − π, not the product 1π.
+        vm.setExpressionFromScan("1E−π")
         tapEquals()
         assertExpression("-2.14159265358979323846264338328")
         vm.setExpressionFromScan("1E+(3)")
@@ -1393,6 +1385,46 @@ class CalculatorViewModelTest {
         vm.setExpressionFromScan("1E+×2")
         tapEquals()
         assertExpression("2")
+    }
+
+    @Test
+    fun backspaceDoesntTurnAnOperatorIntoAnExponentSign() {
+        // "1.5E3+2" → ⌫ on the 3 would leave "1.5E+2" (150, not 1502): refused.
+        vm.setExpressionFromScan("1.5E3+2")
+        vm.moveCursorTo(5)
+        tap("⌫")
+        assertExpression("1.5E3+2")
+        vm.setExpressionFromScan("1.5E3−2")
+        vm.moveCursorTo(5)
+        tap("⌫")
+        assertExpression("1.5E3−2")
+        // "1E+5−2" → ⌫ on the 5 would leave "1E+−2", then "1E−2" (0.01): refused too.
+        vm.setExpressionFromScan("1E+5−2")
+        vm.moveCursorTo(4)
+        tap("⌫")
+        assertExpression("1E+5−2")
+        // With nothing after it the exponent can be retyped.
+        vm.setExpressionFromScan("1.5E3")
+        tap("⌫")
+        assertExpression("1.5E")
+        tap("−", "2")
+        assertExpression("1.5E-2")
+    }
+
+    @Test
+    fun deletingATypedBracketBeforeTheKeypadMinusKeepsTheProduct() {
+        // The − key inserts "−" (U+2212): "2(−3)" → ⌫ after "(" was "2−3" = −1, not −6.
+        tap("2", "( )", "−", "3", "( )")
+        assertExpression("2(−3)")
+        vm.moveCursorTo(2)
+        tap("⌫")
+        assertExpression("2×−3")
+        tapEquals()
+        assertExpression("-6")
+        vm.setExpressionFromScan("2√−9")
+        vm.moveCursorTo(2)
+        tap("⌫")
+        assertExpression("2×−9")
     }
 
     @Test
