@@ -475,9 +475,17 @@ class CalculatorViewModel(
     private fun insideENotation(): Boolean {
         val before = expression.getOrNull(cursorPosition - 1) ?: return false
         val after = expression.getOrNull(cursorPosition) ?: return false
-        if (before in OPERAND_BOUNDARIES && !(before == '+' || before == '-')) return false
-        if (after in OPERAND_BOUNDARIES) return false
+        // The exponent's own sign ("1E|+5000", "1E+|5000") is part of the number; any other
+        // operator, bracket or constant beside the cursor means it's outside the number.
+        if (before in OPERAND_BOUNDARIES && !isExponentSign(cursorPosition - 1)) return false
+        if (after in OPERAND_BOUNDARIES && !isExponentSign(cursorPosition)) return false
         return operandAround(cursorPosition).contains('E')
+    }
+
+    /** The "+" or "-" at [i] is the sign of an exponent: "1E+5000". */
+    private fun isExponentSign(i: Int): Boolean {
+        val c = expression.getOrNull(i)
+        return (c == '+' || c == '-') && expression.getOrNull(i - 1) == 'E' && expression.getOrNull(i - 2)?.isDigit() == true
     }
 
     /**
@@ -597,7 +605,9 @@ class CalculatorViewModel(
                             deleteAtCursor()
                             // Refused when it would merge two numbers into an unreadable one
                             // ("2.5+.5" → "2.5.5", "1E+5000+.5" → "1E+5000.5").
-                            if (!unglueDecimalPoint(unreadableBefore)) {
+                            // Also when the repair put back what was deleted (the "0" of "π0.5"):
+                            // then the cursor mustn't move either.
+                            if (!unglueDecimalPoint(unreadableBefore) || expression == previous) {
                                 expression = previous
                                 cursorPosition = previousCursor
                             }

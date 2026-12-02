@@ -384,4 +384,10 @@ class SolverPromptsTest {
         assertEquals("17", SolverPrompts.extractAnswer("The answer is **17**(12 + 5)"))
         assertEquals("", SolverPrompts.extractAnswer("2**10"))
     }
+
+    @Test
+    fun `a power after a bold label isn't read as one number, and an italic aside still is`() {
+        assertEquals("", SolverPrompts.extractAnswer("**Answer: 2**10"))
+        assertEquals("0.25", SolverPrompts.extractAnswer("*1/4* (0.25)"))
+    }
 }

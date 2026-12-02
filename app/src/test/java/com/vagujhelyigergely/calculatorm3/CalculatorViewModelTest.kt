@@ -3573,4 +3573,27 @@ class CalculatorViewModelTest {
         tap("π")
         assertExpression("π1.57E3π")
     }
+
+    @Test
+    fun theENotationGuardOnlyCoversTheNumberItself() {
+        // After a plain "+", before an E-notation number: keys work as usual.
+        vm.setExpressionFromScan("π+1E+5000")
+        vm.moveCursorTo(2)
+        tap("π")
+        assertExpression("π+π1E+5000")
+        // Between the E and its sign: still inside the number.
+        vm.setExpressionFromScan("1E+5000")
+        vm.moveCursorTo(2)
+        tap("×", "π")
+        assertExpression("1E+5000")
+    }
+
+    @Test
+    fun backspaceOnTheZeroThatKeepsAPointReadableLeavesTheCursorAlone() {
+        vm.setExpressionFromScan("π0.5")
+        vm.moveCursorTo(2) // after the 0
+        tap("⌫")
+        assertExpression("π0.5")
+        assertEquals(2, vm.cursorPosition)
+    }
 }

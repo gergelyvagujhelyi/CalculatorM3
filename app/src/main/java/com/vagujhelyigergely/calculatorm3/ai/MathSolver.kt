@@ -245,11 +245,15 @@ object SolverPrompts {
     // powersToCarets), and never a power with a space beside it ("**17** (12 + 5)").
     private val starPower = Regex("(?<=[\\d)])\\*\\*(?=\\d|\\([\\d.(+\\-−])")
 
-    /** Each [starPower] "**" as "^", unless an odd number of "**" before it on its line make it a bold closer. */
+    /**
+     * Each [starPower] "**" as "^", unless an odd number of "**" before it on its line make it a
+     * bold closer before an aside ("**17**(12 + 5)"). Followed by a digit it's a power even then:
+     * "**Answer: 2**10" isn't 210.
+     */
     private fun powersToCarets(text: String): String = starPower.replace(text) { match ->
         val lineStart = text.lastIndexOf('\n', match.range.first) + 1
         val opened = text.substring(lineStart, match.range.first).split("**").size - 1
-        if (opened % 2 == 1) match.value else "^"
+        if (opened % 2 == 1 && text.getOrNull(match.range.last + 1) == '(') match.value else "^"
     }
 
     private val listBullet = Regex("^\\s*[*_-]\\s+")
@@ -448,9 +452,13 @@ object SolverPrompts {
         if (before == '(') {
             val paren = text.lastIndexOf('(', range.first)
             if (paren > 0 && text[paren - 1].isLetter()) return false
-            // Only after a binary operator: "\\frac{1}{4} (0.25)" and "50% (0.5)" are asides.
-            val beforeParen = text.substring(0, paren.coerceAtLeast(0)).trimEnd().lastOrNull()
-            if (beforeParen != null && beforeParen in "+-*/^×÷·") return false
+            // Only after a binary operator: "\\frac{1}{4} (0.25)" and "50% (0.5)" are asides, and
+            // so is "*1/4* (0.25)", where the "*" closes italics (glued to the text before it).
+            val head = text.substring(0, paren.coerceAtLeast(0))
+            val beforeParen = head.trimEnd().lastOrNull()
+            val italicCloser = beforeParen == '*' && head.length > head.trimEnd().length &&
+                head.trimEnd().dropLast(1).lastOrNull()?.isWhitespace() == false
+            if (beforeParen != null && beforeParen in "+-*/^×÷·" && !italicCloser) return false
         }
         // Digits glued to letters are identifiers or units without a space, not answers ("x2").
         if (before != null && before.isLetter() && range.first > 0 && !text[range.first - 1].isWhitespace()) return false
