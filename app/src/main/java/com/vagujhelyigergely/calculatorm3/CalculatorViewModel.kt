@@ -249,6 +249,9 @@ class CalculatorViewModel(
          */
         private val OPERAND_BOUNDARIES = setOf('+', '-', '×', '÷', '−', '^', '(', ')', '√', '!', 'π', 'e', '%')
 
+        /** [c] ends a number: one of [OPERAND_BOUNDARIES], or a function name's letter ("sin"). */
+        private fun isOperandBoundary(c: Char) = c in OPERAND_BOUNDARIES || (c.isLetter() && c != 'E')
+
         /** Characters that end a number: a decimal point can't follow them. */
         private val NUMBER_ENDING_CHARS = setOf('π', 'e', '%', '!', ')')
 
@@ -488,8 +491,8 @@ class CalculatorViewModel(
         val after = expression.getOrNull(cursorPosition) ?: return false
         // The exponent's own sign ("1E|+5000", "1E+|5000") is part of the number; any other
         // operator, bracket or constant beside the cursor means it's outside the number.
-        if (before in OPERAND_BOUNDARIES && !isExponentSign(cursorPosition - 1)) return false
-        if (after in OPERAND_BOUNDARIES && !isExponentSign(cursorPosition)) return false
+        if (isOperandBoundary(before) && !isExponentSign(cursorPosition - 1)) return false
+        if (isOperandBoundary(after) && !isExponentSign(cursorPosition)) return false
         return operandAround(cursorPosition).contains('E')
     }
 
@@ -515,7 +518,7 @@ class CalculatorViewModel(
      * ("1E+5000" from history) belongs to the number, not an operator.
      */
     private fun operandAround(cursor: Int, expr: String = expression): String {
-        fun isBoundary(i: Int) = expr[i] in OPERAND_BOUNDARIES &&
+        fun isBoundary(i: Int) = isOperandBoundary(expr[i]) &&
             !isExponentSign(expr, i)
         val start = (cursor - 1 downTo 0).firstOrNull { isBoundary(it) }?.plus(1) ?: 0
         val end = (cursor until expr.length).firstOrNull { isBoundary(it) } ?: expr.length
@@ -696,7 +699,16 @@ class CalculatorViewModel(
                             // Between a function and its bracket ("√|(9)"): the sign goes before
                             // the function, not inside it ("√-(9)" can't be evaluated).
                             val function = if (ch == '(') functionBefore(expression, operandStart) else null
-                            operandStart - (function?.length ?: 0) // negate the operand starting here
+                            val start = operandStart - (function?.length ?: 0)
+                            val before = expression.getOrNull(start - 1)
+                            if (function != null && before != null &&
+                                (before.isDigit() || before == '.' || before in NUMBER_ENDING_CHARS)
+                            ) {
+                                // "2√|(9)" is 2 × √9: "2-√(9)" would subtract, so negate the product.
+                                productStart(expression, start - 1)
+                            } else {
+                                start // negate the operand starting here
+                            }
                         } else {
                             0 // no operand ahead, negate whole expression
                         }

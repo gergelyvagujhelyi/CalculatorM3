@@ -1315,6 +1315,43 @@ class CalculatorViewModelTest {
     }
 
     @Test
+    fun signToggleBetweenRootAndBracketNegatesTheWholeProduct() {
+        // "2√|(9)" is 2 × √9: a "-" before the √ would make it a subtraction (2-√(9)).
+        tap("9", "√")
+        vm.moveCursorTo(0)
+        tap("2")
+        assertExpression("2√(9)")
+        vm.moveCursorTo(2)
+        tap("+/−")
+        assertExpression("-2√(9)")
+        tap("+/−") // toggles back
+        assertExpression("2√(9)")
+        tap("AC", "9", "√")
+        vm.moveCursorTo(0)
+        tap("π")
+        vm.moveCursorTo(2)
+        tap("+/−")
+        assertExpression("-π√(9)")
+        // After an operator the sign still goes right before the root.
+        tap("AC", "9", "√")
+        vm.moveCursorTo(0)
+        tap("1", "+")
+        vm.moveCursorTo(3)
+        tap("+/−")
+        assertExpression("1+-√(9)")
+    }
+
+    @Test
+    fun keysWorkBetweenANumberInENotationAndAFunction() {
+        vm.loadHistoryEntry(HistoryEntry("10^5000", "1E+5000"))
+        tap("sin", "3", "0")
+        assertExpression("1E+5000sin(30)")
+        vm.moveCursorTo(7) // "1E+5000|sin(30)": outside the number
+        tap("×")
+        assertExpression("1E+5000×sin(30)")
+    }
+
+    @Test
     fun signToggleInsideSqrtTogglesBack() {
         tap("9", "√")
         vm.moveCursorTo(3) // on the 9
