@@ -1254,10 +1254,15 @@ private fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
     )
 }
 
-/** The tiles' colours: a tonal container on the page's surface; the selected one in secondary. */
+/**
+ * The tiles' colours: a tonal container on the page's surface; the selected one in secondary. A
+ * disabled tile (a model too large for the phone) keeps the container, so the group stays whole;
+ * only its text greys out.
+ */
 @Composable
 private fun settingsTileColors(): ListItemColors = ListItemDefaults.segmentedColors(
     containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+    disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
     selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer
 )
 
