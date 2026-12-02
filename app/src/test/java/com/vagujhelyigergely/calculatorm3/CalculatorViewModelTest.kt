@@ -3287,11 +3287,11 @@ class CalculatorViewModelTest {
 
     @Test
     fun removingAFunctionDoesntGlueTwoNumbersTogether() {
-        // "2sin(30)" mustn't become 230; the bracket keeps 2 × 30.
+        // "2sin(30)" mustn't become 230: it stays the product 2 × 30.
         tap("2", "sin", "3", "0")
         vm.moveCursorTo(4) // between "sin" and "("
         tap("⌫")
-        assertExpression("2(30)")
+        assertExpression("2×30")
         // "2√(9)": typed as √(9), then 2 in front (√ after a number would wrap it instead).
         tap("AC", "√", "9")
         vm.moveCursorTo(0)
@@ -3299,14 +3299,15 @@ class CalculatorViewModelTest {
         assertExpression("2√(9)")
         vm.moveCursorTo(3) // right after "√("
         tap("⌫")
-        assertExpression("2(9)")
+        assertExpression("2×9")
         assertEquals(2, vm.cursorPosition)
         tap("AC", "√", "9")
         vm.moveCursorTo(0)
         tap("2")
         vm.moveCursorTo(5) // after the root's ")"
         tap("⌫")
-        assertExpression("2(9)")
+        assertExpression("2×9")
+        assertEquals(3, vm.cursorPosition)
         // With an operator before, nothing is glued, so the brackets still go.
         tap("AC", "2", "+", "√", "9")
         vm.moveCursorTo(4)
@@ -3321,7 +3322,7 @@ class CalculatorViewModelTest {
         assertExpression("sin(30)5")
         vm.moveCursorTo(3)
         tap("⌫")
-        assertExpression("(30)5")
+        assertExpression("30×5")
         // A sign inside: "2sin(-30)" mustn't become 2-30.
         tap("AC", "sin", "3", "0", "+/−")
         assertExpression("sin(-30)")
@@ -3356,14 +3357,14 @@ class CalculatorViewModelTest {
 
     @Test
     fun removingAFunctionNeverLeavesAPointNextToAConstantOrBracket() {
-        // "π√(.5)" → "π.5" or "√(5.)π" → "5.π" can't be evaluated; the brackets stay.
+        // "π√(.5)" → "π.5" or "√(5.)π" → "5.π" can't be evaluated; the value is kept instead.
         tap("√", ".", "5")
         vm.moveCursorTo(0)
         tap("π")
         assertExpression("π√(.5)")
         vm.moveCursorTo(3) // right after "√("
         tap("⌫")
-        assertExpression("π(.5)")
+        assertExpression("π0.5")
         // On its own the root still unwraps: ".5" is fine.
         tap("AC", "√", ".", "5")
         vm.moveCursorTo(2)
@@ -3471,7 +3472,7 @@ class CalculatorViewModelTest {
         assertExpression("2sin()5")
         vm.moveCursorTo(5) // right after "sin("
         tap("⌫")
-        assertExpression("2()5")
+        assertExpression("2×5")
         // A name without brackets (scanned "2sin30") leaves the product, not 230.
         vm.setExpressionFromScan("2sin30")
         vm.moveCursorTo(4)
@@ -3500,11 +3501,16 @@ class CalculatorViewModelTest {
     }
 
     @Test
-    fun removingAFunctionAroundAConstantKeepsItsBracketsNextToAPoint() {
+    fun removingAFunctionAroundAConstantNextToAPointDropsThePoint() {
+        // "2.π" can't be evaluated; 2. is 2, so the point goes.
         vm.setExpressionFromScan("2.√(π)")
         vm.moveCursorTo(4)
         tap("⌫")
-        assertExpression("2.(π)")
+        assertExpression("2π")
+        vm.setExpressionFromScan("√(5.)π")
+        vm.moveCursorTo(5) // after the root's ")"
+        tap("⌫")
+        assertExpression("5π")
     }
 
     @Test
@@ -3512,10 +3518,24 @@ class CalculatorViewModelTest {
         vm.setExpressionFromScan("2.sin()π")
         vm.moveCursorTo(6) // right after "sin("
         tap("⌫")
-        assertExpression("2.()π")
+        assertExpression("2π")
         vm.setExpressionFromScan("2.sinπ")
         vm.moveCursorTo(5) // after "sin"
         tap("⌫")
-        assertExpression("2.×π")
+        assertExpression("2π")
+        // A bare name or root before a point: "πsin.5" → "π0.5", "(2)sin.5" → "(2)0.5".
+        vm.setExpressionFromScan("πsin.5")
+        vm.moveCursorTo(4)
+        tap("⌫")
+        assertExpression("π0.5")
+        vm.setExpressionFromScan("(2)sin.5")
+        vm.moveCursorTo(6)
+        tap("⌫")
+        assertExpression("(2)0.5")
+        // A bare √ (scanned "2√9" = 6): removing it leaves 2 × 9, not 29.
+        vm.setExpressionFromScan("2√9")
+        vm.moveCursorTo(2)
+        tap("⌫")
+        assertExpression("2×9")
     }
 }

@@ -551,16 +551,13 @@ class CalculatorViewModel(
                     val closeOpen = if (charBefore == ')') findMatchingOpen(expression, cursorPosition - 1) else null
                     val closeName = closeOpen?.let { functionBefore(expression, it) }
                     when {
-                        nameBefore != null && expression.getOrNull(cursorPosition) != '(' -> {
-                            // A name without brackets (scanned "2sin30"): what it multiplied stays a
-                            // product, "2×30", rather than becoming one number, 230.
-                            val nameStart = cursorPosition - nameBefore.length
-                            fun numeric(c: Char?) = c != null && (c.isDigit() || c == '.')
-                            val after = expression.getOrNull(cursorPosition)
-                            // Also before π or e: "2.sinπ" would leave "2.π", which can't be read.
-                            val glue = numeric(expression.getOrNull(nameStart - 1)) && (numeric(after) || after == 'π' || after == 'e')
-                            expression = expression.replaceRange(nameStart, cursorPosition, if (glue) "×" else "")
-                            cursorPosition = nameStart + if (glue) 1 else 0
+                        // A name without brackets (scanned "2sin30", "2√9"): what it multiplied
+                        // stays a product, "2×30", rather than becoming one number, 230.
+                        (nameBefore ?: "√".takeIf { charBefore == '√' }) != null &&
+                            expression.getOrNull(cursorPosition) != '(' -> {
+                            val nameStart = cursorPosition - (nameBefore ?: "√").length
+                            expression = expression.removeRange(nameStart, cursorPosition)
+                            cursorPosition = nameStart + repairJoin(nameStart)
                         }
                         nameBefore != null ->
                             removeFunction(cursorPosition - nameBefore.length, cursorPosition, FunctionEdge.NAME)
@@ -810,52 +807,65 @@ class CalculatorViewModel(
 
     /**
      * Removes the function whose name starts at [nameStart] and whose "(" is at [open]: with its
-     * brackets when that can't change the maths, otherwise only the name, so the brackets keep
-     * the grouping ("2sin(30)" → "2(30)", not 230; "2×√(3+4)" → "2×(3+4)", not 2×3+4). The cursor
-     * stays at the same place relative to what's left: before, inside or after the group.
+     * brackets when they hold nothing, a single number or constant, or the whole expression;
+     * otherwise only the name, so the brackets keep the grouping ("2×√(3+4)" → "2×(3+4)", not
+     * 2×3+4; "1÷√(2π)" → "1÷(2π)"). What's left is then joined up with [repairJoin], so it stays
+     * the product it was: "2sin(30)" → "2×30", not 230. The cursor stays at the same place
+     * relative to what's left: before, inside or after it.
      */
     private fun removeFunction(nameStart: Int, open: Int, edge: FunctionEdge) {
         val close = findMatchingClose(expression, open)
         val content = expression.substring(open + 1, close ?: expression.length)
         val nameLength = open - nameStart
-        if (canDropBrackets(nameStart, close, content)) {
+        val whole = nameStart == 0 && (close == null || close == expression.lastIndex)
+        val single = content.all { it.isDigit() || it == '.' } || content == "π" || content == "e"
+        if (whole || single) {
             expression = (if (close != null) expression.removeRange(close, close + 1) else expression)
                 .removeRange(nameStart, open + 1)
-            cursorPosition = if (edge == FunctionEdge.CLOSE) nameStart + content.length else nameStart
+            val left = repairJoin(nameStart)
+            val contentEnd = nameStart + left + content.length
+            val right = if (content.isEmpty()) 0 else repairJoin(contentEnd)
+            cursorPosition = if (edge == FunctionEdge.CLOSE) contentEnd + minOf(right, 0) else nameStart + left
         } else {
             expression = expression.removeRange(nameStart, open)
+            val left = repairJoin(nameStart) // only a point before the bracket goes: "2.(" → "2("
             cursorPosition = when (edge) {
-                FunctionEdge.NAME -> nameStart
-                FunctionEdge.OPEN -> nameStart + 1
-                FunctionEdge.CLOSE -> cursorPosition - nameLength
+                FunctionEdge.NAME -> nameStart + left
+                FunctionEdge.OPEN -> nameStart + left + 1
+                FunctionEdge.CLOSE -> cursorPosition - nameLength + left
             }
+        }
+    }
+
+    /**
+     * Keeps the expression readable where two pieces meet at [at] after something was removed
+     * between them: two numbers get a "×" ("2" and "30" → "2×30"), a point before π, e, a bracket
+     * or a function goes ("2.π" → "2π", as 2. is 2), and a point after π, e, ")", "!" or "%" gets a
+     * "0" ("π.5" → "π0.5"). Returns the change in length at [at]: −1, 0 or 1.
+     */
+    private fun repairJoin(at: Int): Int {
+        val a = expression.getOrNull(at - 1)
+        val b = expression.getOrNull(at)
+        fun numeric(c: Char?) = c != null && (c.isDigit() || c == '.')
+        return when {
+            a == '.' && (b == 'π' || b == 'e' || b == '(' || FUNCTION_NAMES.any { expression.startsWith(it, at) }) -> {
+                expression = expression.removeRange(at - 1, at)
+                -1
+            }
+            b == '.' && a != null && a in NUMBER_ENDING_CHARS -> {
+                expression = expression.substring(0, at) + "0" + expression.substring(at)
+                1
+            }
+            numeric(a) && numeric(b) -> {
+                expression = expression.substring(0, at) + "×" + expression.substring(at)
+                1
+            }
+            else -> 0
         }
     }
 
     /** Where ⌫ was pressed on a function: between its name and "(", after "(", or after ")". */
     private enum class FunctionEdge { NAME, OPEN, CLOSE }
-
-    /**
-     * True if a function's brackets can go with it: nothing inside, the group is the whole
-     * expression, or a single number or constant (no operator, sign or product, no point at either end: "π.5") that
-     * won't be glued to a number on either side ("2√(9)" would become 29, "√(9)5" 95).
-     */
-    private fun canDropBrackets(nameStart: Int, close: Int?, content: String): Boolean {
-        fun numeric(c: Char?) = c != null && (c.isDigit() || c == '.')
-        val left = expression.getOrNull(nameStart - 1)
-        val right = close?.let { expression.getOrNull(it + 1) }
-        // A point beside the group ("2.√(π)", "2.sin()π") would end up glued to what's inside or beyond.
-        if (left == '.' || right == '.') return false
-        // Empty: "2sin()5" would become 25, so "()" stays between two numbers.
-        if (content.isEmpty()) return !(numeric(left) && numeric(right))
-        if (nameStart == 0 && (close == null || close == expression.lastIndex)) return true
-        // One number or one constant: "2π" is a product, which "1÷√(2π)" → "1÷2π" would split.
-        if (!(content.all { it.isDigit() || it == '.' } || content == "π" || content == "e")) return false
-        if (content.first() == '.' || content.last() == '.') return false
-        val gluedLeft = numeric(left) && numeric(content.first())
-        val gluedRight = numeric(right) && numeric(content.last())
-        return !gluedLeft && !gluedRight
-    }
 
     /**
      * An ASCII "-" right after a number, ")" or "!" ("2-5", "(2)-5", scanned) subtracts, as the

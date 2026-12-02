@@ -378,4 +378,10 @@ class SolverPromptsTest {
         assertEquals("0.25", SolverPrompts.extractAnswer("x = \\frac{1}{4} (0.25)"))
         assertEquals("0.5", SolverPrompts.extractAnswer("50% (0.5)"))
     }
+
+    @Test
+    fun `a bold closer glued to an aside isn't a power`() {
+        assertEquals("17", SolverPrompts.extractAnswer("The answer is **17**(12 + 5)"))
+        assertEquals("", SolverPrompts.extractAnswer("2**10"))
+    }
 }

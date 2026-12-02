@@ -240,10 +240,18 @@ object SolverPrompts {
         return SolvedSteps(problem, steps, answer, usableAnswer(stepLines, answer))
     }
 
-    // Spaces and tabs only: a line ending in a number followed by a "**42**" line isn't a power.
-    // Glued on both sides to a number or a bracket that opens one ("2**10", "2**(3)"). With a space
-    // it's a bold closer: "**17** (12 + 5)", "**(rounded)**".
+    // A "**" glued on both sides to a number or a bracket that opens one ("2**10", "2**(3)"). It's
+    // a bold closer instead when bold was opened earlier on its line ("**17**(12 + 5)", see
+    // powersToCarets), and never a power with a space beside it ("**17** (12 + 5)").
     private val starPower = Regex("(?<=[\\d)])\\*\\*(?=\\d|\\([\\d.(+\\-−])")
+
+    /** Each [starPower] "**" as "^", unless an odd number of "**" before it on its line make it a bold closer. */
+    private fun powersToCarets(text: String): String = starPower.replace(text) { match ->
+        val lineStart = text.lastIndexOf('\n', match.range.first) + 1
+        val opened = text.substring(lineStart, match.range.first).split("**").size - 1
+        if (opened % 2 == 1) match.value else "^"
+    }
+
     private val listBullet = Regex("^\\s*[*_-]\\s+")
 
     /**
@@ -367,7 +375,7 @@ object SolverPrompts {
     private fun normalizeNumbers(raw: String): String = raw
         // A "**" between two operands is a power ("2**10"), not bold to strip: 2^10 then isn't
         // a standalone number, instead of becoming 210.
-        .replace(starPower, "^")
+        .let(::powersToCarets)
         .replace(minusVariants, "-")
         .replace(dashAsSign, "-")
         // After the minus signs, so "1.5e−3" is caught too: the calculator reads only a capital E
