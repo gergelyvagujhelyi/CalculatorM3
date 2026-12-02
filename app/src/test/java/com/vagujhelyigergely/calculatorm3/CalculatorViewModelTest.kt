@@ -3462,4 +3462,48 @@ class CalculatorViewModelTest {
         tap("+/−")
         assertExpression("-(2)-5")
     }
+
+    @Test
+    fun removingAnEmptyFunctionDoesntGlueItsNeighbours() {
+        tap("2", "sin")
+        vm.moveCursorTo(6)
+        tap("5")
+        assertExpression("2sin()5")
+        vm.moveCursorTo(5) // right after "sin("
+        tap("⌫")
+        assertExpression("2()5")
+        // A name without brackets (scanned "2sin30") leaves the product, not 230.
+        vm.setExpressionFromScan("2sin30")
+        vm.moveCursorTo(4)
+        tap("⌫")
+        assertExpression("2×30")
+    }
+
+    @Test
+    fun anAsciiMinusAfterANumberIsASubtractionForSignToggle() {
+        vm.setExpressionFromScan("2-5")
+        tap("+/−")
+        assertExpression("2--5")
+        vm.setExpressionFromScan("5-(3)")
+        tap("+/−")
+        assertExpression("5--(3)")
+        tapEquals()
+        assertExpression("8")
+    }
+
+    @Test
+    fun backspaceCountsPointsOnBothSidesOfWhatItDeletes() {
+        vm.setExpressionFromScan("2+1.2.3")
+        vm.moveCursorTo(2)
+        tap("⌫")
+        assertExpression("21.2.3")
+    }
+
+    @Test
+    fun removingAFunctionAroundAConstantKeepsItsBracketsNextToAPoint() {
+        vm.setExpressionFromScan("2.√(π)")
+        vm.moveCursorTo(4)
+        tap("⌫")
+        assertExpression("2.(π)")
+    }
 }

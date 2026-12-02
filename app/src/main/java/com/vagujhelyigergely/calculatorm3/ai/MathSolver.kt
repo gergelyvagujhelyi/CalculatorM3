@@ -241,7 +241,8 @@ object SolverPrompts {
     }
 
     // Spaces and tabs only: a line ending in a number followed by a "**42**" line isn't a power.
-    private val starPower = Regex("(?<=[\\d)])[ \\t]*\\*\\*[ \\t]*(?=[\\d(])")
+    // Followed by a number or a bracket that opens one ("2**(3)"), not by bold text "**(rounded)**".
+    private val starPower = Regex("(?<=[\\d)])[ \\t]*\\*\\*[ \\t]*(?=\\d|\\([\\d.(+\\-−])")
     private val listBullet = Regex("^\\s*[*_-]\\s+")
 
     /**
@@ -254,7 +255,8 @@ object SolverPrompts {
     private val answerDelimiters = Regex("\\\\[()\\[\\]]|\\$")
 
     private val alternatives = Regex("\\s+or\\s+", RegexOption.IGNORE_CASE)
-    private val exponentE = Regex("(?<=\\d)[eE](?=[+-]?\\d)")
+    // Any minus normalizeNumbers reads may sign the exponent ("1.5e−3").
+    private val exponentE = Regex("(?<=\\d)[eE](?=[+\\-−‐‑﹣－–—]?\\d)")
 
     private fun usableAnswer(working: List<String>, answer: String): String {
         val bare = answer.replace(answerWrappers, "$1").replace(answerDelimiters, "").trim()
@@ -432,10 +434,13 @@ object SolverPrompts {
         // A leading '-' glued to a previous digit is a binary minus ("10-3"); the pattern
         // includes it in this match, so look one character further back.
         if (text[range.first] == '-' && before != null && (before.isDigit() || before == ')')) return false
-        // The argument of a function call ("sqrt(2)", "ln(5)"): '(' glued to a name.
+        // The argument of a function call ("sqrt(2)", "ln(5)"): '(' glued to a name; or a bracketed
+        // operand ("2^(3)", "5 × (3)").
         if (before == '(') {
             val paren = text.lastIndexOf('(', range.first)
             if (paren > 0 && text[paren - 1].isLetter()) return false
+            val beforeParen = text.substring(0, paren.coerceAtLeast(0)).trimEnd().lastOrNull()
+            if (beforeParen != null && beforeParen in OPERAND_NEIGHBORS) return false
         }
         // Digits glued to letters are identifiers or units without a space, not answers ("x2").
         if (before != null && before.isLetter() && range.first > 0 && !text[range.first - 1].isWhitespace()) return false

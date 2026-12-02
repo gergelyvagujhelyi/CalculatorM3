@@ -260,4 +260,9 @@ class ParseStepsTest {
         assertEquals("2**-1", parse("Problem: a half\n**Answer: 2**-1")!!.answer)
         assertEquals("2**(3)", parse("Problem: eight\n**Answer: 2**(3)")!!.answer)
     }
+
+    @Test
+    fun `an exponent with a Unicode minus is offered for Use`() {
+        assertEquals("1.5E-3", parse("Problem: small\nAnswer: 1.5e−3")!!.usableAnswer)
+    }
 }

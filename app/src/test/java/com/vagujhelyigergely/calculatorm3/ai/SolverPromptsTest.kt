@@ -360,4 +360,10 @@ class SolverPromptsTest {
         assertEquals("", SolverPrompts.extractAnswer("5 ** 2"))
         assertEquals("42", SolverPrompts.extractAnswer("**42**"))
     }
+
+    @Test
+    fun `a bold aside in brackets after a number isn't a power`() {
+        assertEquals("12", SolverPrompts.extractAnswer("Total: 12 **(rounded)**"))
+        assertEquals("", SolverPrompts.extractAnswer("2**(3)"))
+    }
 }

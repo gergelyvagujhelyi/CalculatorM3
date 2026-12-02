@@ -552,8 +552,13 @@ class CalculatorViewModel(
                     val closeName = closeOpen?.let { functionBefore(expression, it) }
                     when {
                         nameBefore != null && expression.getOrNull(cursorPosition) != '(' -> {
-                            expression = expression.removeRange(cursorPosition - nameBefore.length, cursorPosition)
-                            cursorPosition -= nameBefore.length
+                            // A name without brackets (scanned "2sin30"): what it multiplied stays a
+                            // product, "2×30", rather than becoming one number, 230.
+                            val nameStart = cursorPosition - nameBefore.length
+                            fun numeric(c: Char?) = c != null && (c.isDigit() || c == '.')
+                            val glue = numeric(expression.getOrNull(nameStart - 1)) && numeric(expression.getOrNull(cursorPosition))
+                            expression = expression.replaceRange(nameStart, cursorPosition, if (glue) "×" else "")
+                            cursorPosition = nameStart + if (glue) 1 else 0
                         }
                         nameBefore != null ->
                             removeFunction(cursorPosition - nameBefore.length, cursorPosition, FunctionEdge.NAME)
@@ -564,7 +569,11 @@ class CalculatorViewModel(
                         else -> {
                             val previous = expression
                             val previousCursor = cursorPosition
-                            val pointsBefore = operandAround(cursorPosition - 1).count { it == '.' }
+                            // Points in the numbers on both sides of what's deleted.
+                            val pointsBefore = maxOf(
+                                operandAround(cursorPosition - 1).count { it == '.' },
+                                operandAround(cursorPosition).count { it == '.' }
+                            )
                             deleteAtCursor()
                             // Refused when it would merge two decimals ("2.5+.5" → "2.5.5").
                             if (!unglueDecimalPoint(pointsBefore)) {
@@ -609,7 +618,7 @@ class CalculatorViewModel(
                 val boundaryChars = setOf('+', '−', '×', '÷', '^', '(', ')', '√', '!')
                 val operandStart = (cursorPosition - 1 downTo 0)
                     // The sign of an exponent ("1E+5000" from history) is part of the number.
-                    .firstOrNull { (expression[it] in boundaryChars || isSubtractionAfterProduct(it)) &&
+                    .firstOrNull { (expression[it] in boundaryChars || isBinaryMinus(it)) &&
                         !(expression.getOrNull(it - 1) == 'E' && expression.getOrNull(it - 2)?.isDigit() == true) }
                     ?.plus(1) ?: 0
 
@@ -790,7 +799,7 @@ class CalculatorViewModel(
                 c == ')' -> depth++
                 c == '(' -> if (depth == 0) return i + 1 else depth--
                 // Not "^": a power belongs to its base's product ("2^(3)" → "-2^(3)").
-                depth == 0 && c in "+−×÷" &&
+                depth == 0 && (c in "+−×÷" || isBinaryMinus(i)) &&
                     !(c == '+' && expr.getOrNull(i - 1) == 'E' && expr.getOrNull(i - 2)?.isDigit() == true) -> return i + 1
             }
         }
@@ -830,23 +839,31 @@ class CalculatorViewModel(
      * won't be glued to a number on either side ("2√(9)" would become 29, "√(9)5" 95).
      */
     private fun canDropBrackets(nameStart: Int, close: Int?, content: String): Boolean {
-        if (content.isEmpty()) return true
+        fun numeric(c: Char?) = c != null && (c.isDigit() || c == '.')
+        val left = expression.getOrNull(nameStart - 1)
+        val right = close?.let { expression.getOrNull(it + 1) }
+        // Empty: "2sin()5" would become 25, so "()" stays between two numbers.
+        if (content.isEmpty()) return !(numeric(left) && numeric(right))
         if (nameStart == 0 && (close == null || close == expression.lastIndex)) return true
+        // A point beside the group ("2.√(π)") would end up glued to what's inside.
+        if (left == '.' || right == '.') return false
         // One number or one constant: "2π" is a product, which "1÷√(2π)" → "1÷2π" would split.
         if (!(content.all { it.isDigit() || it == '.' } || content == "π" || content == "e")) return false
         if (content.first() == '.' || content.last() == '.') return false
-        fun numeric(c: Char?) = c != null && (c.isDigit() || c == '.')
-        val gluedLeft = numeric(expression.getOrNull(nameStart - 1)) && numeric(content.first())
-        val gluedRight = close != null && numeric(expression.getOrNull(close + 1)) && numeric(content.last())
+        val gluedLeft = numeric(left) && numeric(content.first())
+        val gluedRight = numeric(right) && numeric(content.last())
         return !gluedLeft && !gluedRight
     }
 
     /**
-     * An ASCII "-" right after ")" or "!" ("(2)-5", typed or scanned) subtracts: +/− never puts
-     * a sign there, it negates the product instead.
+     * An ASCII "-" right after a number, ")" or "!" ("2-5", "(2)-5", scanned) subtracts, as the
+     * tokenizer reads it; +/− only puts a sign after an operator or "(", or negates a product.
      */
-    private fun isSubtractionAfterProduct(i: Int) =
-        expression[i] == '-' && i > 0 && (expression[i - 1] == ')' || expression[i - 1] == '!')
+    private fun isBinaryMinus(i: Int): Boolean {
+        if (expression.getOrNull(i) != '-') return false
+        val before = expression.getOrNull(i - 1) ?: return false
+        return before.isDigit() || before == '.' || before in NUMBER_ENDING_CHARS
+    }
 
     /** A decimal point right before or after the cursor. */
     private fun touchesDecimalPoint() =
