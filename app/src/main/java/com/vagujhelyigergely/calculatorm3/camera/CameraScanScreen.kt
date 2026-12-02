@@ -551,6 +551,7 @@ private fun StatusContent(
             loading = loading,
             modifier = Modifier
                 .align(Alignment.Center)
+                .verticalScroll(rememberScrollState())
                 .padding(32.dp)
         )
     }
@@ -563,6 +564,7 @@ internal fun ModelPreparingContent(isUpdate: Boolean, startTimeMs: Long, onDismi
         Column(
             modifier = Modifier
                 .align(Alignment.Center)
+                .verticalScroll(rememberScrollState())
                 .padding(32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -585,6 +587,7 @@ private fun ModelLoadingContent(startTimeMs: Long, onDismiss: () -> Unit) {
         Column(
             modifier = Modifier
                 .align(Alignment.Center)
+                .verticalScroll(rememberScrollState())
                 .padding(32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -771,6 +774,7 @@ private fun CameraContent(
             modifier = Modifier
                 .align(Alignment.Center)
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(20.dp)
@@ -1022,7 +1026,8 @@ internal fun ErrorContent(
                     title = stringResource(R.string.recognition_error),
                     subtitle = message,
                     icon = Icons.Default.ErrorOutline,
-                    error = true
+                    error = true,
+                    errorTitle = true
                 )
             }
             if (!rawResponse.isNullOrBlank()) {
@@ -1076,6 +1081,7 @@ internal fun ModelUnusableContent(
         Column(
             modifier = Modifier
                 .align(Alignment.Center)
+                .verticalScroll(rememberScrollState())
                 .padding(32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(20.dp)
@@ -1235,11 +1241,14 @@ private fun ModelSelectionContent(
     }
 }
 
-/** A group of connected settings tiles, a hairline gap apart. */
+/**
+ * A group of connected settings tiles, a hairline gap apart. Its tiles are choices (models,
+ * answer language), so it's a selectable group: TalkBack reads them as radio buttons, "1 of 2".
+ */
 @Composable
 private fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
     Column(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().selectableGroup(),
         verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
         content = content
     )
@@ -1440,6 +1449,9 @@ internal fun ModelCard(
                 else -> onDownloadModel(model)
             }
         },
+        // A model this device can't run is disabled: its name greys out (the red line says
+        // why), and a tap gives no ripple or haptic for an action that does nothing.
+        enabled = isDownloaded || !tooLarge,
         shapes = ListItemDefaults.segmentedShapes(index, count),
         colors = settingsTileColors(),
         interactionSource = interactionSource,
@@ -1515,6 +1527,7 @@ internal fun MobileDataWarningContent(
         Column(
             modifier = Modifier
                 .align(Alignment.Center)
+                .verticalScroll(rememberScrollState())
                 .padding(32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(20.dp)
@@ -1546,6 +1559,7 @@ private fun FirstTimeWarningContent(
         Column(
             modifier = Modifier
                 .align(Alignment.Center)
+                .verticalScroll(rememberScrollState())
                 .padding(32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(20.dp)
@@ -1576,6 +1590,7 @@ private fun AuthErrorContent(
         Column(
             modifier = Modifier
                 .align(Alignment.Center)
+                .verticalScroll(rememberScrollState())
                 .padding(32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(20.dp)
@@ -1621,6 +1636,7 @@ private fun SignInContent(
         Column(
             modifier = Modifier
                 .align(Alignment.Center)
+                .verticalScroll(rememberScrollState())
                 .padding(32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(20.dp)
@@ -1651,6 +1667,7 @@ internal fun DownloadingContent(
         Column(
             modifier = Modifier
                 .align(Alignment.Center)
+                .verticalScroll(rememberScrollState())
                 .padding(32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp)

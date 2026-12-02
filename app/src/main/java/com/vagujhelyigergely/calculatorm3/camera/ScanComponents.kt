@@ -190,8 +190,10 @@ internal fun AiHero(
     subtitle: String? = null,
     loading: Boolean = false,
     pulsing: Boolean = false,
-    /** An error or warning state: the icon and title in the error colours. */
+    /** An error or warning state: the icon on the error container. */
     error: Boolean = false,
+    /** A failure (not just a warning): the title in the error colour too. */
+    errorTitle: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     Column(
@@ -231,7 +233,7 @@ internal fun AiHero(
             text = title,
             style = MaterialTheme.typography.headlineSmall,
             textAlign = TextAlign.Center,
-            color = if (error) colors.error else Color.Unspecified,
+            color = if (errorTitle) colors.error else Color.Unspecified,
             modifier = Modifier.aiSharedBounds("hero-title")
         )
         if (subtitle != null) AiHint(subtitle)

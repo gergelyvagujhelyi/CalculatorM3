@@ -125,53 +125,52 @@ internal fun WriteContent(
                 .padding(top = 8.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // The pen tools float over the bottom of the pad (Material 3's floating toolbar), so
-            // the pad keeps the whole height; the one action, Solve, spans the width below it.
-            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
-                InkPad(
-                    strokes = strokes,
-                    erasing = erasing,
-                    stylusOnly = stylusOnly,
-                    ink = ink,
-                    onStroke = onStroke,
-                    onErase = onErase,
-                    onStylusSeen = onStylusSeen,
-                    modifier = Modifier.fillMaxSize()
-                )
-                HorizontalFloatingToolbar(
-                    expanded = true,
-                    // A step above the pad's tone, so the toolbar reads as floating in dark mode too.
-                    colors = FloatingToolbarDefaults.standardFloatingToolbarColors(
-                        toolbarContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest
-                    ),
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp)
+            // The pen tools sit in Material 3's floating toolbar just under the pad, not over it: a
+            // stroke near the pad's bottom edge must never land on Clear. The one action, Solve,
+            // spans the width below.
+            InkPad(
+                strokes = strokes,
+                erasing = erasing,
+                stylusOnly = stylusOnly,
+                ink = ink,
+                onStroke = onStroke,
+                onErase = onErase,
+                onStylusSeen = onStylusSeen,
+                modifier = Modifier.fillMaxWidth().weight(1f)
+            )
+            HorizontalFloatingToolbar(
+                expanded = true,
+                // A step above the pad's tone, so the toolbar reads as floating in dark mode too.
+                colors = FloatingToolbarDefaults.standardFloatingToolbarColors(
+                    toolbarContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest
+                ),
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+            ) {
+                IconButton(onClick = onUndo, enabled = strokes.isNotEmpty()) {
+                    Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = stringResource(R.string.write_undo))
+                }
+                IconButton(onClick = onRedo, enabled = canRedo) {
+                    Icon(Icons.AutoMirrored.Filled.Redo, contentDescription = stringResource(R.string.write_redo))
+                }
+                // Plain when off, filled only when on, so it's clear whether the next stroke erases.
+                IconToggleButton(
+                    checked = erasing,
+                    onCheckedChange = { erasing = it },
+                    colors = IconButtonDefaults.iconToggleButtonColors(
+                        checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
                 ) {
-                    IconButton(onClick = onUndo, enabled = strokes.isNotEmpty()) {
-                        Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = stringResource(R.string.write_undo))
-                    }
-                    IconButton(onClick = onRedo, enabled = canRedo) {
-                        Icon(Icons.AutoMirrored.Filled.Redo, contentDescription = stringResource(R.string.write_redo))
-                    }
-                    // Plain when off, filled only when on, so it's clear whether the next stroke erases.
-                    IconToggleButton(
-                        checked = erasing,
-                        onCheckedChange = { erasing = it },
-                        colors = IconButtonDefaults.iconToggleButtonColors(
-                            checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                            checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
-                    ) {
-                        Icon(EraserIcon, contentDescription = stringResource(R.string.write_eraser))
-                    }
-                    IconButton(
-                        onClick = {
-                            onClear()
-                            erasing = false
-                        },
-                        enabled = strokes.isNotEmpty()
-                    ) {
-                        Icon(Icons.Filled.DeleteSweep, contentDescription = stringResource(R.string.write_clear))
-                    }
+                    Icon(EraserIcon, contentDescription = stringResource(R.string.write_eraser))
+                }
+                IconButton(
+                    onClick = {
+                        onClear()
+                        erasing = false
+                    },
+                    enabled = strokes.isNotEmpty()
+                ) {
+                    Icon(Icons.Filled.DeleteSweep, contentDescription = stringResource(R.string.write_clear))
                 }
             }
             Button(

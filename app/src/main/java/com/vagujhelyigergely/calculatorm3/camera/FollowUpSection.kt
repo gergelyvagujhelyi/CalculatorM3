@@ -25,7 +25,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -167,8 +166,9 @@ private fun AskField(firstQuestion: Boolean, left: Int, onAsk: (String) -> Unit)
             capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send
         ),
         keyboardActions = KeyboardActions(onSend = { send() }),
-        // A pill-shaped message field with a filled send button, as in Material 3 chat inputs.
-        shape = CircleShape,
+        // A message field with a filled send button, as in Material 3 chat inputs. 28dp corners
+        // make one line a pill, and keep a wrapped question's corners from cutting into its text.
+        shape = MaterialTheme.shapes.extraLarge,
         trailingIcon = {
             FilledIconButton(
                 onClick = send,

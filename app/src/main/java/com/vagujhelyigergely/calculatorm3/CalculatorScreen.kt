@@ -12,7 +12,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.shape.CornerSize
+import kotlin.math.roundToInt
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
@@ -1084,17 +1085,19 @@ fun CalcButtonView(
 
     // Material 3 Expressive keys: pressing one squares its corners a little (a shape morph), on
     // top of the springy shrink, so every press visibly answers the touch.
-    val corner by animateDpAsState(
-        targetValue = when {
-            compact && isPressed -> 8.dp
-            compact -> 16.dp
-            isPressed -> 24.dp
-            else -> 100.dp // fully round: clamped to half the key
-        },
+    // Animated as a 0..1 "how round" fraction rather than a dp size: a round key's rest radius is
+    // 50% of the key (exactly round at any key size), so the spring spends its whole time on the
+    // visible part of the morph instead of on radii larger than the key that get clamped away.
+    val roundness by animateFloatAsState(
+        targetValue = if (isPressed) 0f else 1f,
         animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "buttonCorner"
     )
-    val shape = RoundedCornerShape(corner)
+    val shape = if (compact) {
+        RoundedCornerShape((8f + 8f * roundness).dp) // 16dp at rest, 8dp pressed
+    } else {
+        RoundedCornerShape(CornerSize(percent = (30f + 20f * roundness).roundToInt())) // round at rest, 30% pressed
+    }
 
     Surface(
         onClick = onClick,

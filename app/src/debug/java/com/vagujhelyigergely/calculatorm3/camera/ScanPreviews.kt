@@ -107,7 +107,8 @@ private fun ErrorPreview() {
                     title = "Couldn't read that",
                     subtitle = "The model couldn't find an expression in the photo.",
                     icon = Icons.Default.ErrorOutline,
-                    error = true
+                    error = true,
+                    errorTitle = true
                 )
                 AiCard(
                     modifier = Modifier.fillMaxWidth(),
