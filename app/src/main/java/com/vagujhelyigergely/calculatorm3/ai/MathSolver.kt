@@ -201,6 +201,8 @@ object SolverPrompts {
         val line = lines[answerIndex]
         val label = answerLabel.find(line)?.value.orEmpty()
         var answer = line.substring(label.length).trim()
+        // A list bullet before the label ("* Answer: …") isn't emphasis.
+        val emphasis = label.replace(listBullet, "")
         for (mark in listOf("**", "__")) {
             val inner = answer.removeSurrounding(mark)
             val odd = answer.split(mark).size % 2 == 0
@@ -208,7 +210,7 @@ object SolverPrompts {
                 // The label opened bold ("**Answer: 42**", "**Answer: 42**."): its closer is the
                 // first mark that ends a word (not a power: "**Answer: 2**10"; in "**Answer: 1/4**
                 // or **0.25**" the one after 1/4).
-                label.split(mark).size % 2 == 0 && labelCloser(mark).find(answer) != null -> {
+                emphasis.split(mark).size % 2 == 0 && labelCloser(mark).find(answer) != null -> {
                     val at = labelCloser(mark).find(answer)!!.range.first
                     answer.removeRange(at, at + mark.length).trim()
                 }
@@ -222,7 +224,7 @@ object SolverPrompts {
         // A bold-italic label ("***Answer: 42***", "***Answer: 42***.") leaves one more mark,
         // where its closer was.
         for (mark in listOf("*", "_")) {
-            if (label.count { it == mark[0] } % 2 == 1) {
+            if (emphasis.count { it == mark[0] } % 2 == 1) {
                 labelCloser(mark).find(answer)?.let { answer = answer.removeRange(it.range).trim() }
             }
         }
@@ -237,6 +239,8 @@ object SolverPrompts {
         val steps = stepLines.joinToString("\n").trim()
         return SolvedSteps(problem, steps, answer, usableAnswer(stepLines, answer))
     }
+
+    private val listBullet = Regex("^\\s*[*_-]\\s+")
 
     /** A bold closer: glued to the word before it, then the end, a space or punctuation. */
     private fun labelCloser(mark: String) = Regex("(?<=\\S)" + Regex.escape(mark) + "(?=\$|[\\s.,;:!?)])")
@@ -353,9 +357,11 @@ object SolverPrompts {
 
     /** Minus signs, wrappers, `a × 10^b` and separators rewritten the way [extractAnswer] reads numbers. */
     private fun normalizeNumbers(raw: String): String = raw
-        .replace(exponentE, "E") // the calculator reads only a capital E as an exponent
         .replace(minusVariants, "-")
         .replace(dashAsSign, "-")
+        // After the minus signs, so "1.5e−3" is caught too: the calculator reads only a capital E
+        // as an exponent.
+        .replace(exponentE, "E")
         .replace(dashAsPunctuation, " ")
         .replace(boxed, "$1")
         .replace(latexDelimiters, "")

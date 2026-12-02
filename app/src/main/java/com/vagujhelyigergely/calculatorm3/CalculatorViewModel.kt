@@ -243,6 +243,9 @@ class CalculatorViewModel(
         private const val MAX_HISTORY_SIZE = 100
         private const val MAX_EXPRESSION_LENGTH = 200
         private const val MAX_PAREN_DEPTH = 20
+        /** Characters around a number: operators, brackets, √ and ! (see [operandAround]). */
+        private val OPERAND_BOUNDARIES = setOf('+', '-', '×', '÷', '−', '^', '(', ')', '√', '!')
+
         /** Characters that end a number: a decimal point can't follow them. */
         private val NUMBER_ENDING_CHARS = setOf('π', 'e', '%', '!', ')')
 
@@ -432,9 +435,11 @@ class CalculatorViewModel(
     /**
      * After a deletion, a point may be glued to π, e, a bracket or a function, which can't be
      * evaluated. Keep the value instead: "2.π" (from "2.5π") drops the point, as 2. is 2, and
-     * "π.5" (from "π5.5") becomes "π0.5".
+     * "π.5" (from "π5.5") becomes "π0.5". False when the deletion can't be kept: it merged two
+     * decimals into one number with two points, or the "0" doesn't fit the length limit.
      */
-    private fun unglueDecimalPoint() {
+    private fun unglueDecimalPoint(): Boolean {
+        if (operandAround(cursorPosition).count { it == '.' } > 1) return false
         val before = expression.getOrNull(cursorPosition - 1)
         val after = expression.getOrNull(cursorPosition)
         if (before == '.' && (after == 'π' || after == 'e' || after == '(' ||
@@ -443,8 +448,22 @@ class CalculatorViewModel(
             expression = expression.removeRange(cursorPosition - 1, cursorPosition)
             cursorPosition--
         } else if (after == '.' && before != null && before in NUMBER_ENDING_CHARS) {
+            if (!fitsLengthLimit(expression.length + 1)) return false
             expression = expression.substring(0, cursorPosition) + "0" + expression.substring(cursorPosition)
         }
+        return true
+    }
+
+    /**
+     * The number the cursor is in, between operators and brackets. The sign of an exponent
+     * ("1E+5000" from history) belongs to the number, not an operator.
+     */
+    private fun operandAround(cursor: Int): String {
+        fun isBoundary(i: Int) = expression[i] in OPERAND_BOUNDARIES &&
+            !(expression.getOrNull(i - 1) == 'E' && expression.getOrNull(i - 2)?.isDigit() == true)
+        val start = (cursor - 1 downTo 0).firstOrNull { isBoundary(it) }?.plus(1) ?: 0
+        val end = (cursor until expression.length).firstOrNull { isBoundary(it) } ?: expression.length
+        return expression.substring(start, end)
     }
 
     private fun deleteAtCursor() {
@@ -538,8 +557,14 @@ class CalculatorViewModel(
                         closeOpen != null && closeName != null ->
                             removeFunction(closeOpen - closeName.length, closeOpen, FunctionEdge.CLOSE)
                         else -> {
+                            val previous = expression
+                            val previousCursor = cursorPosition
                             deleteAtCursor()
-                            unglueDecimalPoint()
+                            // Refused when it would merge two decimals ("2.5+.5" → "2.5.5").
+                            if (!unglueDecimalPoint()) {
+                                expression = previous
+                                cursorPosition = previousCursor
+                            }
                         }
                     }
                 }
@@ -719,14 +744,8 @@ class CalculatorViewModel(
                 }
             }
             "." -> {
-                // Check the full operand around the cursor (not just before it). The sign of an
-                // exponent ("1E+5000" from history) belongs to the number, not an operator.
-                val operatorChars = setOf('+', '-', '×', '÷', '−', '^', '(', ')', '√', '!')
-                fun isBoundary(i: Int) = expression[i] in operatorChars &&
-                    !(expression.getOrNull(i - 1) == 'E' && expression.getOrNull(i - 2)?.isDigit() == true)
-                val start = (cursorPosition - 1 downTo 0).firstOrNull { isBoundary(it) }?.plus(1) ?: 0
-                val end = (cursorPosition until expression.length).firstOrNull { isBoundary(it) } ?: expression.length
-                val operand = expression.substring(start, end)
+                // Check the full operand around the cursor (not just before it)
+                val operand = operandAround(cursorPosition)
                 // π, a percent, a factorial or a closing bracket ends a number, so a point right
                 // after one ("2π.", "5%.") can only produce an invalid expression; so does one right
                 // before π, e, a bracket or a function ("2.π", "2.(3)", "2.sin(30)"), or in E
@@ -801,13 +820,14 @@ class CalculatorViewModel(
 
     /**
      * True if a function's brackets can go with it: nothing inside, the group is the whole
-     * expression, or a plain number (no operator or sign, no point at either end: "π.5") that
+     * expression, or a single number or constant (no operator, sign or product, no point at either end: "π.5") that
      * won't be glued to a number on either side ("2√(9)" would become 29, "√(9)5" 95).
      */
     private fun canDropBrackets(nameStart: Int, close: Int?, content: String): Boolean {
         if (content.isEmpty()) return true
         if (nameStart == 0 && (close == null || close == expression.lastIndex)) return true
-        if (!content.all { it.isDigit() || it == '.' || it == 'π' || it == 'e' }) return false
+        // One number or one constant: "2π" is a product, which "1÷√(2π)" → "1÷2π" would split.
+        if (!(content.all { it.isDigit() || it == '.' } || content == "π" || content == "e")) return false
         if (content.first() == '.' || content.last() == '.') return false
         fun numeric(c: Char?) = c != null && (c.isDigit() || c == '.')
         val gluedLeft = numeric(expression.getOrNull(nameStart - 1)) && numeric(content.first())

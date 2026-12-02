@@ -238,4 +238,17 @@ class ParseStepsTest {
         assertEquals("42", solved.usableAnswer)
         assertEquals("42 (exact)", parse(p + "***Answer: 42*** (exact)")!!.answer)
     }
+
+    @Test
+    fun `a bulleted answer label isn't read as italics`() {
+        val solved = parse("Problem: 6 × 7\n1. 6 × 7 = 42\n* Answer: **42**.")!!
+        assertEquals("**42**.", solved.answer)
+        assertEquals("42", solved.usableAnswer)
+    }
+
+    @Test
+    fun `an exponent with a Unicode minus also gets a capital E`() {
+        assertEquals("1.5E-3", SolverPrompts.extractAnswer("1.5e−3"))
+        assertEquals("1.5E-3", SolverPrompts.extractAnswer("1.5e–3"))
+    }
 }

@@ -3408,4 +3408,29 @@ class CalculatorViewModelTest {
         tapEquals()
         assertExpression("1.57079632679489661923132169164")
     }
+
+    @Test
+    fun removingAFunctionKeepsTheBracketsAroundAProduct() {
+        // "1÷√(2π)" → "1÷2π" would be π/2, not 1/(2π).
+        tap("1", "÷", "√", "2", "π")
+        assertExpression("1÷√(2π)")
+        vm.moveCursorTo(4) // right after "√("
+        tap("⌫")
+        assertExpression("1÷(2π)")
+        // A single constant or number still loses its brackets.
+        tap("AC", "1", "÷", "√", "π")
+        vm.moveCursorTo(4)
+        tap("⌫")
+        assertExpression("1÷π")
+    }
+
+    @Test
+    fun backspaceDoesntMergeTwoDecimalsIntoOneNumber() {
+        // "2.5+.5" → ⌫ on "+" would make "2.5.5"; the delete is refused.
+        tap("2", ".", "5", "+", ".", "5")
+        vm.moveCursorTo(4) // after "+"
+        tap("⌫")
+        assertExpression("2.5+.5")
+        assertEquals(4, vm.cursorPosition)
+    }
 }
