@@ -3684,4 +3684,32 @@ class CalculatorViewModelTest {
         tapEquals()
         assertExpression("1000")
     }
+
+    @Test
+    fun anENotationMantissaNeedsADigit() {
+        vm.loadHistoryEntry(HistoryEntry("10^5000", "1E+5000"))
+        vm.moveCursorTo(0)
+        tap(".")
+        assertExpression(".1E+5000")
+        vm.moveCursorTo(2) // ".1|E+5000"
+        tap("⌫")
+        assertExpression(".1E+5000")
+    }
+
+    @Test
+    fun equalsOnAnExponentStillBeingTypedIgnoresTheDanglingE() {
+        vm.loadHistoryEntry(HistoryEntry("10^5000", "1E+5000"))
+        vm.moveCursorTo(7)
+        tap("⌫", "⌫", "⌫", "⌫")
+        assertExpression("1E+")
+        assertResult("1")
+        tapEquals()
+        assertExpression("1")
+        // A negative exponent too.
+        vm.loadHistoryEntry(HistoryEntry("10^-5000", "1E-5000"))
+        tap("⌫", "⌫", "⌫", "⌫")
+        assertExpression("1E-")
+        tapEquals()
+        assertExpression("1")
+    }
 }

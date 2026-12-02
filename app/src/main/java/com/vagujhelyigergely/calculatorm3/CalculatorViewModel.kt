@@ -463,14 +463,13 @@ class CalculatorViewModel(
 
     /**
      * Two points ("2.5.5"), a point after the E of E notation ("1E+5000.5"), or an E with no
-     * number before it ("E+5000", which the tokenizer would skip and read as 5000). An E still
+     * digit before it ("E+5000", which the tokenizer would skip and read as 5000; ".E+5000"). An E still
      * waiting for its exponent ("1E+", while deleting) is fine.
      */
     private fun isUnreadableNumber(operand: String): Boolean {
         val e = operand.indexOf('E')
-        val mantissaEnd = operand.getOrNull(e - 1)
         return operand.count { it == '.' } > 1 ||
-            (e >= 0 && (operand.indexOf('.', e) >= 0 || mantissaEnd == null || !(mantissaEnd.isDigit() || mantissaEnd == '.')))
+            (e >= 0 && (operand.indexOf('.', e) >= 0 || !hasMantissaBefore(operand, e)))
     }
 
     /**
@@ -481,8 +480,7 @@ class CalculatorViewModel(
     private fun insideENotation(): Boolean {
         val before = expression.getOrNull(cursorPosition - 1) ?: return false
         // Right after an E or its sign ("1E|", "1E+|"), only the exponent's digits can follow.
-        val mantissaEnd = expression.getOrNull(cursorPosition - 2)
-        if (before == 'E' && mantissaEnd != null && (mantissaEnd.isDigit() || mantissaEnd == '.')) return true
+        if (before == 'E' && hasMantissaBefore(expression, cursorPosition - 1)) return true
         if (isExponentSign(cursorPosition - 1)) return true
         val after = expression.getOrNull(cursorPosition) ?: return false
         // The exponent's own sign ("1E|+5000", "1E+|5000") is part of the number; any other
@@ -498,9 +496,15 @@ class CalculatorViewModel(
     /** The "+" or "-" at [i] of [expr] follows the E of a number: "1E+5000", "1.E+5000". */
     private fun isExponentSign(expr: String, i: Int): Boolean {
         val c = expr.getOrNull(i)
-        val mantissaEnd = expr.getOrNull(i - 2)
-        return (c == '+' || c == '-') && expr.getOrNull(i - 1) == 'E' &&
-            mantissaEnd != null && (mantissaEnd.isDigit() || mantissaEnd == '.')
+        return (c == '+' || c == '-') && expr.getOrNull(i - 1) == 'E' && hasMantissaBefore(expr, i - 1)
+    }
+
+    /** Digits (and at most a point) end right before index [e] of [expr]: "1E", "1.E", ".5E", not ".E". */
+    private fun hasMantissaBefore(expr: String, e: Int): Boolean {
+        var i = e - 1
+        var digits = 0
+        while (i >= 0 && (expr[i].isDigit() || expr[i] == '.')) { if (expr[i].isDigit()) digits++; i-- }
+        return digits > 0
     }
 
     /**
@@ -856,7 +860,7 @@ class CalculatorViewModel(
                 c == ')' -> depth++
                 c == '(' -> if (depth == 0) return i + 1 else depth--
                 // Not "^": a power belongs to its base's product ("2^(3)" → "-2^(3)").
-                depth == 0 && (c in "+−×÷" || isBinaryMinus(i)) &&
+                depth == 0 && (c in "+−×÷" || isBinaryMinus(i, expr)) &&
                     !isExponentSign(expr, i) -> return i + 1
             }
         }
@@ -929,9 +933,9 @@ class CalculatorViewModel(
      * An ASCII "-" right after a number, ")" or "!" ("2-5", "(2)-5", scanned) subtracts, as the
      * tokenizer reads it; +/− only puts a sign after an operator or "(", or negates a product.
      */
-    private fun isBinaryMinus(i: Int): Boolean {
-        if (expression.getOrNull(i) != '-') return false
-        val before = expression.getOrNull(i - 1) ?: return false
+    private fun isBinaryMinus(i: Int, expr: String = expression): Boolean {
+        if (expr.getOrNull(i) != '-') return false
+        val before = expr.getOrNull(i - 1) ?: return false
         return before.isDigit() || before == '.' || before in NUMBER_ENDING_CHARS
     }
 
@@ -1008,6 +1012,9 @@ class CalculatorViewModel(
         // the operator before them.
         while (true) {
             var shorter = stripped.trimEnd('+', '−', '×', '÷', '^', '(').removeSuffix("()")
+            // An exponent still being typed ("1E+", "1E-", "1E"): the number without it.
+            if (shorter.endsWith('-') && isExponentSign(shorter, shorter.lastIndex)) shorter = shorter.dropLast(1)
+            if (shorter.endsWith('E') && hasMantissaBefore(shorter, shorter.lastIndex)) shorter = shorter.dropLast(1)
             for (name in FUNCTION_NAMES) shorter = shorter.removeSuffix("$name()").removeSuffix(name)
             if (shorter == stripped) return stripped
             stripped = shorter
