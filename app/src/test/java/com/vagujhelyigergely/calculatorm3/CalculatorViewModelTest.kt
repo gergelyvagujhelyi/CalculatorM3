@@ -3506,4 +3506,16 @@ class CalculatorViewModelTest {
         tap("⌫")
         assertExpression("2.(π)")
     }
+
+    @Test
+    fun removingAFunctionNextToAPointNeverLeavesThePointGlued() {
+        vm.setExpressionFromScan("2.sin()π")
+        vm.moveCursorTo(6) // right after "sin("
+        tap("⌫")
+        assertExpression("2.()π")
+        vm.setExpressionFromScan("2.sinπ")
+        vm.moveCursorTo(5) // after "sin"
+        tap("⌫")
+        assertExpression("2.×π")
+    }
 }

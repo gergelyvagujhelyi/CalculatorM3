@@ -556,7 +556,9 @@ class CalculatorViewModel(
                             // product, "2×30", rather than becoming one number, 230.
                             val nameStart = cursorPosition - nameBefore.length
                             fun numeric(c: Char?) = c != null && (c.isDigit() || c == '.')
-                            val glue = numeric(expression.getOrNull(nameStart - 1)) && numeric(expression.getOrNull(cursorPosition))
+                            val after = expression.getOrNull(cursorPosition)
+                            // Also before π or e: "2.sinπ" would leave "2.π", which can't be read.
+                            val glue = numeric(expression.getOrNull(nameStart - 1)) && (numeric(after) || after == 'π' || after == 'e')
                             expression = expression.replaceRange(nameStart, cursorPosition, if (glue) "×" else "")
                             cursorPosition = nameStart + if (glue) 1 else 0
                         }
@@ -842,11 +844,11 @@ class CalculatorViewModel(
         fun numeric(c: Char?) = c != null && (c.isDigit() || c == '.')
         val left = expression.getOrNull(nameStart - 1)
         val right = close?.let { expression.getOrNull(it + 1) }
+        // A point beside the group ("2.√(π)", "2.sin()π") would end up glued to what's inside or beyond.
+        if (left == '.' || right == '.') return false
         // Empty: "2sin()5" would become 25, so "()" stays between two numbers.
         if (content.isEmpty()) return !(numeric(left) && numeric(right))
         if (nameStart == 0 && (close == null || close == expression.lastIndex)) return true
-        // A point beside the group ("2.√(π)") would end up glued to what's inside.
-        if (left == '.' || right == '.') return false
         // One number or one constant: "2π" is a product, which "1÷√(2π)" → "1÷2π" would split.
         if (!(content.all { it.isDigit() || it == '.' } || content == "π" || content == "e")) return false
         if (content.first() == '.' || content.last() == '.') return false

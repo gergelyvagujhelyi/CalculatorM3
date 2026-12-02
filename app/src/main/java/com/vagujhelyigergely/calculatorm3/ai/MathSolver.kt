@@ -241,8 +241,9 @@ object SolverPrompts {
     }
 
     // Spaces and tabs only: a line ending in a number followed by a "**42**" line isn't a power.
-    // Followed by a number or a bracket that opens one ("2**(3)"), not by bold text "**(rounded)**".
-    private val starPower = Regex("(?<=[\\d)])[ \\t]*\\*\\*[ \\t]*(?=\\d|\\([\\d.(+\\-−])")
+    // Glued on both sides to a number or a bracket that opens one ("2**10", "2**(3)"). With a space
+    // it's a bold closer: "**17** (12 + 5)", "**(rounded)**".
+    private val starPower = Regex("(?<=[\\d)])\\*\\*(?=\\d|\\([\\d.(+\\-−])")
     private val listBullet = Regex("^\\s*[*_-]\\s+")
 
     /**
@@ -439,8 +440,9 @@ object SolverPrompts {
         if (before == '(') {
             val paren = text.lastIndexOf('(', range.first)
             if (paren > 0 && text[paren - 1].isLetter()) return false
+            // Only after a binary operator: "\\frac{1}{4} (0.25)" and "50% (0.5)" are asides.
             val beforeParen = text.substring(0, paren.coerceAtLeast(0)).trimEnd().lastOrNull()
-            if (beforeParen != null && beforeParen in OPERAND_NEIGHBORS) return false
+            if (beforeParen != null && beforeParen in "+-*/^×÷·") return false
         }
         // Digits glued to letters are identifiers or units without a space, not answers ("x2").
         if (before != null && before.isLetter() && range.first > 0 && !text[range.first - 1].isWhitespace()) return false

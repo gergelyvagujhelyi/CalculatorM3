@@ -366,4 +366,16 @@ class SolverPromptsTest {
         assertEquals("12", SolverPrompts.extractAnswer("Total: 12 **(rounded)**"))
         assertEquals("", SolverPrompts.extractAnswer("2**(3)"))
     }
+
+    @Test
+    fun `a bold answer with a bracketed aside is still read`() {
+        assertEquals("17", SolverPrompts.extractAnswer("The answer is **17** (12 + 5)"))
+        assertEquals("0.25", SolverPrompts.extractAnswer("**0.25** (1/4)"))
+    }
+
+    @Test
+    fun `a decimal in brackets after a symbolic answer is read`() {
+        assertEquals("0.25", SolverPrompts.extractAnswer("x = \\frac{1}{4} (0.25)"))
+        assertEquals("0.5", SolverPrompts.extractAnswer("50% (0.5)"))
+    }
 }
