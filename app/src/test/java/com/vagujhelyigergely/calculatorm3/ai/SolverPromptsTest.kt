@@ -125,6 +125,14 @@ class SolverPromptsTest {
     }
 
     @Test
+    fun `a comma after a decimal point isn't a thousands separator`() {
+        // 1.234,567 is 1234.567 in Europe; dropping the comma made it 1.234567.
+        assertEquals("", SolverPrompts.extractAnswer("1000 + 234,567 = 1.234,567"))
+        assertEquals("", SolverPrompts.extractAnswer("The answer is 1.234,567"))
+        assertEquals("1234.5", SolverPrompts.extractAnswer("Total: 1,234.5"))
+    }
+
+    @Test
     fun `a comma after a lone zero is a decimal comma, not a thousands separator`() {
         // 0,125 used to lose its comma and become 125: no thousands-separated number starts with 0.
         assertEquals("0.125", SolverPrompts.extractAnswer("The answer is 0,125"))

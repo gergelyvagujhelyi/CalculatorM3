@@ -930,7 +930,7 @@ class CalculatorViewModel(
      * Keeps the expression readable where two pieces meet at [at] after something was removed
      * between them: two numbers get a "×" ("2" and "30" → "2×30"), a point before π, e, a bracket
      * or a function goes ("2.π" → "2π", as 2. is 2), and a point after π, e, ")", "!" or "%" gets a
-     * "0" ("π.5" → "π0.5"). Returns the change in length at [at]: −1, 0 or 1.
+     * "0" ("π.5" → "π0.5"). Returns how far what was at [at] moved: −1, 0 or 1.
      */
     private fun repairJoin(at: Int): Int {
         val a = expression.getOrNull(at - 1)
@@ -952,8 +952,20 @@ class CalculatorViewModel(
                 1
             }
             numeric(a) && numeric(b) -> {
-                expression = expression.substring(0, at) + "×" + expression.substring(at)
-                1
+                // A point at the join ends or starts its number: "2." is 2 and a lone "." is 0
+                // ("2.√5" → "2×5", "2+.√9" → "2+0×9", not "2.×5" or "+.×9").
+                var join = at
+                if (a == '.' && expression.getOrNull(at - 2)?.isDigit() == true) {
+                    expression = expression.removeRange(at - 1, at)
+                    join--
+                } else if (a == '.') {
+                    expression = expression.replaceRange(at - 1, at, "0")
+                }
+                if (b == '.' && expression.getOrNull(join + 1)?.isDigit() != true) {
+                    expression = expression.replaceRange(join, join + 1, "0")
+                }
+                expression = expression.substring(0, join) + "×" + expression.substring(join)
+                join + 1 - at
             }
             else -> 0
         }

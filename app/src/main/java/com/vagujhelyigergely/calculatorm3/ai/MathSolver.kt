@@ -294,15 +294,14 @@ object SolverPrompts {
         // Compared with the text as extractAnswer reads it, so "−5", "1,234,567" and "0,5" count.
         // Bold around the number is fine, but "**" inside it is a power: "2**10" isn't 210. A
         // single comma group ("1,500") may be a decimal comma (1.5), and a point before a comma
-        // ("1.234,5") is the European style, so neither is offered.
+        // ("1.234,5") is the European style, which extractAnswer doesn't read, so neither is offered.
         isPlainNumber(text) && "**" !in text.removeSurrounding("**") &&
-            !singleCommaGroup.containsMatchIn(text) && !pointBeforeComma.containsMatchIn(text) &&
+            !singleCommaGroup.containsMatchIn(text) &&
             extractAnswer(text) == normalizeNumbers(text)
 
     // Any sign normalizeNumbers reads as a minus: '-', U+2212, hyphens, en and em dashes. Found
     // anywhere, so "1,500 × 10^3" counts too.
     private val singleCommaGroup = Regex("(?<![\\d,.])[-−‐‑﹣－–—]?[1-9]\\d{0,2},\\d{3}(?![\\d,.])")
-    private val pointBeforeComma = Regex("\\.\\d*,")
 
     /**
      * No variable, '=' or unit: "x = 5", "5/4" passes here but extractAnswer then rejects the
@@ -318,8 +317,9 @@ object SolverPrompts {
 
     private val numberPattern = Regex("-?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?")
     // English thousands separators ("1,234" -> "1234"): a comma between a digit and exactly
-    // three digits that aren't themselves followed by another digit.
-    private val thousandsSeparator = Regex("(?<=\\d),(?=\\d{3}(?:\\D|\$))")
+    // three digits that aren't themselves followed by another digit. Not after a decimal point:
+    // "1.234,567" is European (1234.567), and kept as two numbers it isn't offered at all.
+    private val thousandsSeparator = Regex("(?<=\\d)(?<!\\.\\d{1,30}),(?=\\d{3}(?:\\D|\$))")
     // A comma right after a lone 0 ("0,125", "-0,5") can only be a decimal comma: no number
     // written with thousands separators starts with a 0 group. Read it as a decimal point
     // before thousands separators are stripped, which would otherwise turn 0,125 into 125.

@@ -3580,6 +3580,19 @@ class CalculatorViewModelTest {
     }
 
     @Test
+    fun removingARootBesideAPointLeavesAReadableProduct() {
+        // Scanned only: the keypad doesn't put √ next to a point. A lone "." is 0 and "2." is 2.
+        vm.setExpressionFromScan("2+.√9")
+        vm.moveCursorTo(4)
+        tap("⌫")
+        assertExpression("2+0×9")
+        vm.setExpressionFromScan("2.√5")
+        vm.moveCursorTo(3)
+        tap("⌫")
+        assertExpression("2×5")
+    }
+
+    @Test
     fun backspaceOnTheEOfASignedExponentIsRefused() {
         // "1E|+5000" → "1+5000" would add 5000 to 1.
         vm.loadHistoryEntry(HistoryEntry("10^5000", "1E+5000"))
