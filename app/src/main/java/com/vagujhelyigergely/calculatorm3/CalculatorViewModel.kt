@@ -447,7 +447,8 @@ class CalculatorViewModel(
     /**
      * After a deletion, a point may be glued to π, e, a bracket or a function, which can't be
      * evaluated. Keep the value instead: "2.π" (from "2.5π") drops the point, as 2. is 2, and
-     * "π.5" (from "π5.5") becomes "π0.5". False when the deletion can't be kept: it merged two
+     * "π.5" (from "π5.5") becomes "π0.5". False when the deletion can't be kept: a point with no
+     * digit before it would go with its number (".5π" → ".π" isn't π), it merged two
      * numbers into one that can't be read (unless one already couldn't: [unreadableBefore], as in a
      * scanned "1.2.3"), or the "0" doesn't fit the length limit.
      */
@@ -458,6 +459,7 @@ class CalculatorViewModel(
         if (before == '.' && (after == 'π' || after == 'e' || after == '(' ||
                 FUNCTION_NAMES.any { expression.startsWith(it, cursorPosition) })
         ) {
+            if (expression.getOrNull(cursorPosition - 2)?.isDigit() != true) return false
             expression = expression.removeRange(cursorPosition - 1, cursorPosition)
             cursorPosition--
         } else if (after == '.' && before != null && before in NUMBER_ENDING_CHARS) {
@@ -632,6 +634,13 @@ class CalculatorViewModel(
                                 isUnreadableNumber(operandAround(cursorPosition))
                             val deleted = expression[cursorPosition - 1]
                             deleteAtCursor()
+                            // A plain "(" takes its ")" with it: "2(3+4)" → "2×3+4", not "2×3+4)".
+                            // What followed the ")" stays a product ("2(3)4" → "2×3×4").
+                            val close = if (deleted == '(') findMatchingClose(expression, cursorPosition - 1) else null // scans from the cursor
+                            if (close != null) {
+                                expression = expression.removeRange(close, close + 1)
+                                if (close > cursorPosition) repairJoin(close)
+                            }
                             // A bracket, π, e, "!" or "%" between two numbers multiplied them: keep
                             // that product ("(2)3" → "(2×3", not 23). An operator's numbers just join.
                             if (deleted in "()πe!%") cursorPosition += repairJoin(cursorPosition).coerceAtMost(0)
@@ -926,8 +935,14 @@ class CalculatorViewModel(
         fun numeric(c: Char?) = c != null && (c.isDigit() || c == '.')
         return when {
             a == '.' && (b == 'π' || b == 'e' || b == '(' || FUNCTION_NAMES.any { expression.startsWith(it, at) }) -> {
-                expression = expression.removeRange(at - 1, at)
-                -1
+                if (expression.getOrNull(at - 2)?.isDigit() == true) {
+                    expression = expression.removeRange(at - 1, at)
+                    -1
+                } else {
+                    // A lone point is 0 (scanned "2+.√9"): keep that value.
+                    expression = expression.replaceRange(at - 1, at, "0")
+                    0
+                }
             }
             b == '.' && a != null && a in NUMBER_ENDING_CHARS -> {
                 expression = expression.substring(0, at) + "0" + expression.substring(at)

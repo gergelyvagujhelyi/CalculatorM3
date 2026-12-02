@@ -3448,6 +3448,46 @@ class CalculatorViewModelTest {
     }
 
     @Test
+    fun backspaceDoesntDropAPointWithNoDigitBeforeIt() {
+        // ".5π" → ⌫ on the 5 would leave ".π": dropping the point would make it π, not 0.5π,
+        // and a digit typed next would lose its point. The delete is refused instead.
+        tap("2", "+", ".", "5", "π")
+        assertExpression("2+.5π")
+        vm.moveCursorTo(4)
+        tap("⌫")
+        assertExpression("2+.5π")
+        assertEquals(4, vm.cursorPosition)
+        tap("AC", ".", "5", "( )", "3")
+        assertExpression(".5(3")
+        vm.moveCursorTo(2)
+        tap("⌫")
+        assertExpression(".5(3")
+    }
+
+    @Test
+    fun deletingABracketRemovesItsMatchingCloseToo() {
+        // "2(3+4)" → ⌫ after "(" left "2×3+4)", read as 2×3+4 with a stray ")".
+        tap("2", "( )", "3", "+", "4", "( )")
+        assertExpression("2(3+4)")
+        vm.moveCursorTo(2)
+        tap("⌫")
+        assertExpression("2×3+4")
+        assertEquals(1, vm.cursorPosition) // where the "(" was, as for "(2)3" → "(2|×3"
+        // What followed the ")" stays a product.
+        tap("AC", "2", "( )", "3", "( )", "4")
+        assertExpression("2(3)4")
+        vm.moveCursorTo(2)
+        tap("⌫")
+        assertExpression("2×3×4")
+        // An unclosed "(" has no ")" to remove.
+        tap("AC", "( )", "2", "×", "( )", "3", "( )")
+        assertExpression("(2×(3)")
+        vm.moveCursorTo(1)
+        tap("⌫")
+        assertExpression("2×(3)")
+    }
+
+    @Test
     fun removingAFunctionKeepsTheBracketsAroundAProduct() {
         // "1÷√(2π)" → "1÷2π" would be π/2, not 1/(2π).
         tap("1", "÷", "√", "2", "π")

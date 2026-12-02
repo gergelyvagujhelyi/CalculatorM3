@@ -205,16 +205,14 @@ object SolverPrompts {
         // A list bullet before the label ("* Answer: …") isn't emphasis.
         val emphasis = label.replace(listBullet, "")
         for (mark in listOf("**", "__")) {
+            val closer = if (emphasis.split(mark).size % 2 == 0) labelClosers.getValue(mark).find(answer) else null
             val inner = answer.removeSurrounding(mark)
             val odd = answer.split(mark).size % 2 == 0
             answer = when {
                 // The label opened bold ("**Answer: 42**", "**Answer: 42**."): its closer is the
                 // first mark that ends a word (not a power: "**Answer: 2**10"; in "**Answer: 1/4**
                 // or **0.25**" the one after 1/4).
-                emphasis.split(mark).size % 2 == 0 && labelCloser(mark).find(answer) != null -> {
-                    val at = labelCloser(mark).find(answer)!!.range.first
-                    answer.removeRange(at, at + mark.length).trim()
-                }
+                closer != null -> answer.removeRange(closer.range).trim()
                 // Bold around the whole value ("Answer: **42**").
                 inner.length < answer.length && inner.isNotBlank() && mark !in inner -> inner.trim()
                 odd && answer.endsWith(mark) -> answer.removeSuffix(mark).trim()
@@ -227,7 +225,11 @@ object SolverPrompts {
         for (mark in listOf("*", "_")) {
             if (emphasis.count { it == mark[0] } % 2 == 1) {
                 // The last one: an earlier "_" may be a subscript ("_Answer: x_{1} = 5_").
-                labelCloser(mark).findAll(answer).lastOrNull()?.let { answer = answer.removeRange(it.range).trim() }
+                labelClosers.getValue(mark).findAll(answer).lastOrNull()?.let { answer = answer.removeRange(it.range).trim() }
+            } else {
+                // Italics around the whole value ("Answer: *42*"), with no mark inside ("*2*3*").
+                val inner = answer.removeSurrounding(mark)
+                if (inner.length < answer.length && inner.isNotBlank() && mark !in inner) answer = inner.trim()
             }
         }
         if (answer.isEmpty()) return null
@@ -264,8 +266,9 @@ object SolverPrompts {
      * A bold closer: glued to the word before it, then the end or anything but a word, another
      * mark or what would make it a power ("2**10", "2**(3)", "2**-1").
      */
-    private fun labelCloser(mark: String) =
+    private val labelClosers = listOf("**", "__", "*", "_").associateWith { mark ->
         Regex("(?<=\\S)" + Regex.escape(mark) + "(?=\$|[^\\w*_(+\\-−{]|\\((?![\\d.(+\\-−]))")
+    }
 
     private val answerWrappers = Regex("\\\\boxed\\{([^{}]*)\\}")
     private val answerDelimiters = Regex("\\\\[()\\[\\]]|\\$")

@@ -240,6 +240,21 @@ class ParseStepsTest {
     }
 
     @Test
+    fun `an italic answer value keeps no emphasis marks`() {
+        for (raw in listOf(
+            "Problem: 6 × 7\n1. 6 × 7 = 42\nAnswer: *42*",
+            "Problem: 6 × 7\n1. 6 × 7 = 42\nAnswer: _42_",
+            "Problem: 6 × 7\n1. 6 × 7 = 42\n**Answer:** *42*",
+        )) {
+            val solved = parse(raw)!!
+            assertEquals(raw, "42", solved.answer)
+            assertEquals(raw, "42", solved.usableAnswer)
+        }
+        // A mark inside isn't italics around the value.
+        assertEquals("*2*3*", parse("Problem: p\n1. x\nAnswer: *2*3*")!!.answer)
+    }
+
+    @Test
     fun `a bulleted answer label isn't read as italics`() {
         val solved = parse("Problem: 6 × 7\n1. 6 × 7 = 42\n* Answer: **42**.")!!
         assertEquals("**42**.", solved.answer)
