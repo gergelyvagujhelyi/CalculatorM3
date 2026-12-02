@@ -3630,4 +3630,39 @@ class CalculatorViewModelTest {
         tap(".")
         assertExpression("1.5E3")
     }
+
+    @Test
+    fun aPointBeforeTheEStillLeavesItsSignPartOfTheNumber() {
+        vm.loadHistoryEntry(HistoryEntry("10^5000", "1E+5000"))
+        vm.moveCursorTo(1)
+        tap(".")
+        assertExpression("1.E+5000")
+        vm.moveCursorTo(3) // "1.E|+5000"
+        tap("7", "×")
+        assertExpression("1.E+5000")
+        vm.moveCursorTo(8)
+        tap("+/−")
+        assertExpression("-1.E+5000")
+    }
+
+    @Test
+    fun backspaceOnABracketConstantOrFactorialKeepsTheProduct() {
+        vm.setExpressionFromScan("(2)3")
+        vm.moveCursorTo(3) // after ")"
+        tap("⌫")
+        assertExpression("(2×3")
+        vm.setExpressionFromScan("2π5")
+        vm.moveCursorTo(2) // after π
+        tap("⌫")
+        assertExpression("2×5")
+        vm.setExpressionFromScan("3!5")
+        vm.moveCursorTo(2)
+        tap("⌫")
+        assertExpression("3×5")
+        // Deleting an operator still joins the digits, as typed.
+        vm.setExpressionFromScan("2+3")
+        vm.moveCursorTo(2)
+        tap("⌫")
+        assertExpression("23")
+    }
 }

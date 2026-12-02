@@ -225,7 +225,8 @@ object SolverPrompts {
         // where its closer was.
         for (mark in listOf("*", "_")) {
             if (emphasis.count { it == mark[0] } % 2 == 1) {
-                labelCloser(mark).find(answer)?.let { answer = answer.removeRange(it.range).trim() }
+                // The last one: an earlier "_" may be a subscript ("_Answer: x_{1} = 5_").
+                labelCloser(mark).findAll(answer).lastOrNull()?.let { answer = answer.removeRange(it.range).trim() }
             }
         }
         if (answer.isEmpty()) return null
@@ -262,7 +263,8 @@ object SolverPrompts {
      * A bold closer: glued to the word before it, then the end or anything but a word, another
      * mark or what would make it a power ("2**10", "2**(3)", "2**-1").
      */
-    private fun labelCloser(mark: String) = Regex("(?<=\\S)" + Regex.escape(mark) + "(?=\$|[^\\w*_(+\\-−])")
+    private fun labelCloser(mark: String) =
+        Regex("(?<=\\S)" + Regex.escape(mark) + "(?=\$|[^\\w*_(+\\-−{]|\\((?![\\d.(+\\-−]))")
 
     private val answerWrappers = Regex("\\\\boxed\\{([^{}]*)\\}")
     private val answerDelimiters = Regex("\\\\[()\\[\\]]|\\$")
@@ -456,8 +458,11 @@ object SolverPrompts {
             // so is "*1/4* (0.25)", where the "*" closes italics (glued to the text before it).
             val head = text.substring(0, paren.coerceAtLeast(0))
             val beforeParen = head.trimEnd().lastOrNull()
+            // An opener earlier on the line too: "2* (3)" multiplies.
+            val lineHead = head.substringAfterLast('\n')
             val italicCloser = beforeParen == '*' && head.length > head.trimEnd().length &&
-                head.trimEnd().dropLast(1).lastOrNull()?.isWhitespace() == false
+                head.trimEnd().dropLast(1).lastOrNull()?.isWhitespace() == false &&
+                lineHead.replace("**", "").count { it == '*' } % 2 == 0
             if (beforeParen != null && beforeParen in "+-*/^×÷·" && !italicCloser) return false
         }
         // Digits glued to letters are identifiers or units without a space, not answers ("x2").

@@ -390,4 +390,10 @@ class SolverPromptsTest {
         assertEquals("", SolverPrompts.extractAnswer("**Answer: 2**10"))
         assertEquals("0.25", SolverPrompts.extractAnswer("*1/4* (0.25)"))
     }
+
+    @Test
+    fun `a star glued to a number before a bracket multiplies unless italics were opened`() {
+        assertEquals("", SolverPrompts.extractAnswer("2* (3)"))
+        assertEquals("0.25", SolverPrompts.extractAnswer("*1/4* (0.25)"))
+    }
 }

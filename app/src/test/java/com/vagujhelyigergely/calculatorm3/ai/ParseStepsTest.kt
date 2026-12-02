@@ -265,4 +265,10 @@ class ParseStepsTest {
     fun `an exponent with a Unicode minus is offered for Use`() {
         assertEquals("1.5E-3", parse("Problem: small\nAnswer: 1.5e−3")!!.usableAnswer)
     }
+
+    @Test
+    fun `a bold closer before a bracketed word and an italic label around a subscript`() {
+        assertEquals("42(exact)", parse("Problem: 6 × 7\n1. 6 × 7 = 42\n**Answer: 42**(exact)")!!.answer)
+        assertEquals("x_{1} = 5", parse("Problem: p\n_Answer: x_{1} = 5_")!!.answer)
+    }
 }

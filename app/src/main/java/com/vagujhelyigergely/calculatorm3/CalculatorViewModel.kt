@@ -483,9 +483,14 @@ class CalculatorViewModel(
     }
 
     /** The "+" or "-" at [i] is the sign of an exponent: "1E+5000". */
-    private fun isExponentSign(i: Int): Boolean {
-        val c = expression.getOrNull(i)
-        return (c == '+' || c == '-') && expression.getOrNull(i - 1) == 'E' && expression.getOrNull(i - 2)?.isDigit() == true
+    private fun isExponentSign(i: Int): Boolean = isExponentSign(expression, i)
+
+    /** The "+" or "-" at [i] of [expr] follows the E of a number: "1E+5000", "1.E+5000". */
+    private fun isExponentSign(expr: String, i: Int): Boolean {
+        val c = expr.getOrNull(i)
+        val mantissaEnd = expr.getOrNull(i - 2)
+        return (c == '+' || c == '-') && expr.getOrNull(i - 1) == 'E' &&
+            mantissaEnd != null && (mantissaEnd.isDigit() || mantissaEnd == '.')
     }
 
     /**
@@ -494,7 +499,7 @@ class CalculatorViewModel(
      */
     private fun operandAround(cursor: Int, expr: String = expression): String {
         fun isBoundary(i: Int) = expr[i] in OPERAND_BOUNDARIES &&
-            !(expr.getOrNull(i - 1) == 'E' && expr.getOrNull(i - 2)?.isDigit() == true)
+            !isExponentSign(expr, i)
         val start = (cursor - 1 downTo 0).firstOrNull { isBoundary(it) }?.plus(1) ?: 0
         val end = (cursor until expr.length).firstOrNull { isBoundary(it) } ?: expr.length
         return expr.substring(start, end)
@@ -605,7 +610,11 @@ class CalculatorViewModel(
                             // unreadable (a scanned "1.2.3"): then ⌫ must still work.
                             val unreadableBefore = isUnreadableNumber(operandAround(cursorPosition - 1)) ||
                                 isUnreadableNumber(operandAround(cursorPosition))
+                            val deleted = expression[cursorPosition - 1]
                             deleteAtCursor()
+                            // A bracket, π, e, "!" or "%" between two numbers multiplied them: keep
+                            // that product ("(2)3" → "(2×3", not 23). An operator's numbers just join.
+                            if (deleted in "()πe!%") cursorPosition += repairJoin(cursorPosition).coerceAtMost(0)
                             // Refused when it would merge two numbers into an unreadable one
                             // ("2.5+.5" → "2.5.5", "1E+5000+.5" → "1E+5000.5").
                             // Also when the repair put back what was deleted (the "0" of "π0.5"):
@@ -653,7 +662,7 @@ class CalculatorViewModel(
                 val operandStart = (cursorPosition - 1 downTo 0)
                     // The sign of an exponent ("1E+5000" from history) is part of the number.
                     .firstOrNull { (expression[it] in boundaryChars || isBinaryMinus(it)) &&
-                        !(expression.getOrNull(it - 1) == 'E' && expression.getOrNull(it - 2)?.isDigit() == true) }
+                        !isExponentSign(it) }
                     ?.plus(1) ?: 0
 
                 val ch = expression.getOrNull(operandStart)
@@ -838,7 +847,7 @@ class CalculatorViewModel(
                 c == '(' -> if (depth == 0) return i + 1 else depth--
                 // Not "^": a power belongs to its base's product ("2^(3)" → "-2^(3)").
                 depth == 0 && (c in "+−×÷" || isBinaryMinus(i)) &&
-                    !(c == '+' && expr.getOrNull(i - 1) == 'E' && expr.getOrNull(i - 2)?.isDigit() == true) -> return i + 1
+                    !isExponentSign(expr, i) -> return i + 1
             }
         }
         return 0
