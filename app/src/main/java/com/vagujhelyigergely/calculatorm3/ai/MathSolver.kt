@@ -178,8 +178,9 @@ object SolverPrompts {
     // A label with optional Markdown emphasis or heading marks around it ("**Answer:**",
     // "## Problem:"). Only the label's own decoration is removed: a '*' in the maths after it
     // ("5*4+3") must stay.
-    private val problemLabel = Regex("^[#*_\\s]*problem[*_]*\\s*:[*_]*\\s*", RegexOption.IGNORE_CASE)
-    private val answerLabel = Regex("^[#*_\\s]*(final\\s+)?answer[*_]*\\s*:[*_]*\\s*", RegexOption.IGNORE_CASE)
+    // A list bullet may come first: "- **Answer:** 42" ("*" bullets are covered by [#*_\\s]).
+    private val problemLabel = Regex("^\\s*(?:[-•]\\s+)?[#*_\\s]*problem[*_]*\\s*:[*_]*\\s*", RegexOption.IGNORE_CASE)
+    private val answerLabel = Regex("^\\s*(?:[-•]\\s+)?[#*_\\s]*(final\\s+)?answer[*_]*\\s*:[*_]*\\s*", RegexOption.IGNORE_CASE)
     // The model sometimes restates the picture prompt itself: "Solve the handwritten math problem 7+5".
     private val promptEcho = Regex(
         "^solve the (handwritten )?math problem( in this image)?\\s*[:.]?\\s*", RegexOption.IGNORE_CASE
@@ -195,8 +196,42 @@ object SolverPrompts {
         val lines = raw.trim().lines()
         val answerIndex = lines.indexOfLast { answerLabel.containsMatchIn(it) }
         if (answerIndex < 0) return null
-        // A bold answer line ("**Answer: 42**") keeps no dangling closing marks.
-        val answer = lines[answerIndex].replace(answerLabel, "").trim().removeSuffix("**").trim()
+        // A bold answer ("**Answer: 42**", "Answer: **42**", "__Answer: 42__") keeps no
+        // dangling marks. Only marks at the very ends are touched: one inside is bold the
+        // Markdown shows ("**1/4** or **0.25**") or a power ("2**10"), and stays.
+        val line = lines[answerIndex]
+        val label = answerLabel.find(line)?.value.orEmpty()
+        var answer = line.substring(label.length).trim()
+        // A list bullet before the label ("* Answer: …") isn't emphasis.
+        val emphasis = label.replace(listBullet, "")
+        for (mark in listOf("**", "__")) {
+            val closer = if (emphasis.split(mark).size % 2 == 0) labelClosers.getValue(mark).find(answer) else null
+            val inner = answer.removeSurrounding(mark)
+            val odd = answer.split(mark).size % 2 == 0
+            answer = when {
+                // The label opened bold ("**Answer: 42**", "**Answer: 42**."): its closer is the
+                // first mark that ends a word (not a power: "**Answer: 2**10"; in "**Answer: 1/4**
+                // or **0.25**" the one after 1/4).
+                closer != null -> answer.removeRange(closer.range).trim()
+                // Bold around the whole value ("Answer: **42**").
+                inner.length < answer.length && inner.isNotBlank() && mark !in inner -> inner.trim()
+                odd && answer.endsWith(mark) -> answer.removeSuffix(mark).trim()
+                odd && answer.startsWith(mark) -> answer.removePrefix(mark).trim()
+                else -> answer
+            }
+        }
+        // A bold-italic label ("***Answer: 42***", "***Answer: 42***.") leaves one more mark,
+        // where its closer was.
+        for (mark in listOf("*", "_")) {
+            if (emphasis.count { it == mark[0] } % 2 == 1) {
+                // The last one: an earlier "_" may be a subscript ("_Answer: x_{1} = 5_").
+                labelClosers.getValue(mark).findAll(answer).lastOrNull()?.let { answer = answer.removeRange(it.range).trim() }
+            } else {
+                // Italics around the whole value ("Answer: *42*"), with no mark inside ("*2*3*").
+                val inner = answer.removeSurrounding(mark)
+                if (inner.length < answer.length && inner.isNotBlank() && mark !in inner) answer = inner.trim()
+            }
+        }
         if (answer.isEmpty()) return null
         val problemIndex = lines.indexOfFirst { problemLabel.containsMatchIn(it) }
             .takeIf { it in 0 until answerIndex }
@@ -209,11 +244,40 @@ object SolverPrompts {
         return SolvedSteps(problem, steps, answer, usableAnswer(stepLines, answer))
     }
 
+    // A "**" glued on both sides to a number or a bracket that opens one ("2**10", "2**(3)"). It's
+    // a bold closer instead when bold was opened earlier on its line ("**17**(12 + 5)", see
+    // powersToCarets), and never a power with a space beside it ("**17** (12 + 5)").
+    private val starPower = Regex("(?<=[\\d)])\\*\\*(?=\\d|\\([\\d.(+\\-−])")
+
+    /**
+     * Each [starPower] "**" as "^", unless an odd number of "**" before it on its line make it a
+     * bold closer before an aside ("**17**(12 + 5)"). Followed by a digit it's a power even then:
+     * "**Answer: 2**10" isn't 210.
+     */
+    private fun powersToCarets(text: String): String = starPower.replace(text) { match ->
+        val lineStart = text.lastIndexOf('\n', match.range.first) + 1
+        val opened = text.substring(lineStart, match.range.first).split("**").size - 1
+        if (opened % 2 == 1 && text.getOrNull(match.range.last + 1) == '(') match.value else "^"
+    }
+
+    private val listBullet = Regex("^\\s*[*_•-]\\s+")
+
+    /**
+     * A bold closer: glued to the word before it, then the end or anything but a word, another
+     * mark or what would make it a power ("2**10", "2**(3)", "2**-1").
+     */
+    private val labelClosers = listOf("**", "__", "*", "_").associateWith { mark ->
+        Regex("(?<=\\S)" + Regex.escape(mark) + "(?=\$|[^\\w*_(+\\-−{]|\\((?![\\d.(+\\-−]))")
+    }
+
     private val answerWrappers = Regex("\\\\boxed\\{([^{}]*)\\}")
     private val answerDelimiters = Regex("\\\\[()\\[\\]]|\\$")
 
+    private val eulerOrExponent = Regex("\\de[−‐‑﹣－–—]\\d")
+
     private val alternatives = Regex("\\s+or\\s+", RegexOption.IGNORE_CASE)
-    private val exponentE = Regex("(?<=\\d)[eE](?=[+-]?\\d)")
+    // Any minus normalizeNumbers reads may sign the exponent ("1.5e−3").
+    private val exponentE = Regex("(?<=\\d)[eE](?=[+\\-−‐‑﹣－–—]?\\d)")
 
     private fun usableAnswer(working: List<String>, answer: String): String {
         val bare = answer.replace(answerWrappers, "$1").replace(answerDelimiters, "").trim()
@@ -229,7 +293,17 @@ object SolverPrompts {
      * "1 1/4" would otherwise read as 1, "60 km/h" as 60.
      */
     private fun isWholeNumber(text: String): Boolean =
-        isPlainNumber(text) && extractAnswer(text) == text
+        // Compared with the text as extractAnswer reads it, so "−5", "1,234,567" and "0,5" count.
+        // Bold around the number is fine, but "**" inside it is a power: "2**10" isn't 210. A
+        // single comma group ("1,500") may be a decimal comma (1.5), and a point before a comma
+        // ("1.234,5") is the European style, which extractAnswer doesn't read, so neither is offered.
+        isPlainNumber(text) && "**" !in text.removeSurrounding("**") &&
+            !singleCommaGroup.containsMatchIn(text) &&
+            extractAnswer(text) == normalizeNumbers(text)
+
+    // Any sign normalizeNumbers reads as a minus: '-', U+2212, hyphens, en and em dashes. Found
+    // anywhere, so "1,500 × 10^3" counts too.
+    private val singleCommaGroup = Regex("(?<![\\d,.])[-−‐‑﹣－–—]?[1-9]\\d{0,2},\\d{3}(?![\\d,.])")
 
     /**
      * No variable, '=' or unit: "x = 5", "5/4" passes here but extractAnswer then rejects the
@@ -245,8 +319,9 @@ object SolverPrompts {
 
     private val numberPattern = Regex("-?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?")
     // English thousands separators ("1,234" -> "1234"): a comma between a digit and exactly
-    // three digits that aren't themselves followed by another digit.
-    private val thousandsSeparator = Regex("(?<=\\d),(?=\\d{3}(?:\\D|\$))")
+    // three digits that aren't themselves followed by another digit. Not after a decimal point:
+    // "1.234,567" is European (1234.567), and kept as two numbers it isn't offered at all.
+    private val thousandsSeparator = Regex("(?<=\\d)(?<!\\.\\d{1,30}),(?=\\d{3}(?:\\D|\$))")
     // A comma right after a lone 0 ("0,125", "-0,5") can only be a decimal comma: no number
     // written with thousands separators starts with a 0 group. Read it as a decimal point
     // before thousands separators are stripped, which would otherwise turn 0,125 into 125.
@@ -260,9 +335,10 @@ object SolverPrompts {
     // Wrappers around an otherwise plain number: **42**, \boxed{42}, $42$, \(42\), \[42\].
     private val boxed = Regex("\\\\boxed\\{([^{}]*)\\}")
     private val latexDelimiters = Regex("\\\\[()\\[\\]]|\\*\\*|\\$")
-    // "a × 10^b" (also \times, \cdot, ·, *, x, and 10^{b}) → "aEb".
+    // "a × 10^b" (also \times, \cdot, ·, *, x, and 10^{b}) → "aEb", within one line: a working
+    // line ending in "× 10^8" mustn't join the answer line below it.
     private val timesTenPower =
-        Regex("(-?(?:\\d+\\.?\\d*|\\.\\d+))\\s*(?:×|\\\\times|\\\\cdot|·|\\*|x)\\s*10\\^\\{?\\s*([+-]?\\d+)\\s*\\}?")
+        Regex("(-?(?:\\d+\\.?\\d*|\\.\\d+))[ \\t]*(?:×|\\\\times|\\\\cdot|·|\\*|x)[ \\t]*10\\^\\{?[ \\t]*([+-]?\\d+)[ \\t]*\\}?")
     // A number touching one of these is an operand of unfinished math or LaTeX (1/2, 2^10,
     // 12+5, 50%, √2, 2π, 5!, \frac{1}{2}), not a complete answer.
     private const val OPERAND_NEIGHBORS = "+-*/^×÷·%√π!{}\\_"
@@ -283,15 +359,11 @@ object SolverPrompts {
      * [agreesWithWorking]): a final line of `25` after `1 ÷ 4 = 0.25` is rejected.
      */
     fun extractAnswer(raw: String): String {
-        val normalized = raw
-            .replace(minusVariants, "-")
-            .replace(dashAsSign, "-")
-            .replace(dashAsPunctuation, " ")
-            .replace(boxed, "$1")
-            .replace(latexDelimiters, "")
-            .replace(timesTenPower, "$1E$2")
-            .replace(decimalCommaAfterZero, "0.")
-            .replace(thousandsSeparator, "")
+        // A lowercase e before a Unicode minus or dash ("2e−1") may be Euler's e (2e − 1 ≈ 4.44)
+        // as much as an exponent (0.2): Use mustn't guess. "2e-1" and "2E−1" are exponents.
+        val rawAnswerLine = raw.lines().lastOrNull { line -> line.any { it.isDigit() } }.orEmpty()
+        if (eulerOrExponent.containsMatchIn(rawAnswerLine)) return ""
+        val normalized = normalizeNumbers(raw)
 
         // The answer line is the last line with a digit, so a trailing sign-off ("Hope this
         // helps!") is skipped. Earlier lines (the working) are never mined for a fallback.
@@ -315,6 +387,23 @@ object SolverPrompts {
         if ('=' in answerLine) return answer
         return if (agreesWithWorking(lines.subList(0, answerIndex), answer)) answer else ""
     }
+
+    /** Minus signs, wrappers, `a × 10^b` and separators rewritten the way [extractAnswer] reads numbers. */
+    private fun normalizeNumbers(raw: String): String = raw
+        // A "**" between two operands is a power ("2**10"), not bold to strip: 2^10 then isn't
+        // a standalone number, instead of becoming 210.
+        .let(::powersToCarets)
+        .replace(minusVariants, "-")
+        .replace(dashAsSign, "-")
+        // After the minus signs, so "1.5e−3" is caught too: the calculator reads only a capital E
+        // as an exponent.
+        .replace(exponentE, "E")
+        .replace(dashAsPunctuation, " ")
+        .replace(boxed, "$1")
+        .replace(latexDelimiters, "")
+        .replace(timesTenPower, "$1E$2")
+        .replace(decimalCommaAfterZero, "0.")
+        .replace(thousandsSeparator, "")
 
     /**
      * True unless the working before a bare answer line contradicts [answer]. The model's own
@@ -371,10 +460,21 @@ object SolverPrompts {
         // A leading '-' glued to a previous digit is a binary minus ("10-3"); the pattern
         // includes it in this match, so look one character further back.
         if (text[range.first] == '-' && before != null && (before.isDigit() || before == ')')) return false
-        // The argument of a function call ("sqrt(2)", "ln(5)"): '(' glued to a name.
+        // The argument of a function call ("sqrt(2)", "ln(5)"): '(' glued to a name; or a bracketed
+        // operand ("2^(3)", "5 × (3)").
         if (before == '(') {
             val paren = text.lastIndexOf('(', range.first)
             if (paren > 0 && text[paren - 1].isLetter()) return false
+            // Only after a binary operator: "\\frac{1}{4} (0.25)" and "50% (0.5)" are asides, and
+            // so is "*1/4* (0.25)", where the "*" closes italics (glued to the text before it).
+            val head = text.substring(0, paren.coerceAtLeast(0))
+            val beforeParen = head.trimEnd().lastOrNull()
+            // An opener earlier on the line too: "2* (3)" multiplies.
+            val lineHead = head.substringAfterLast('\n')
+            val italicCloser = beforeParen == '*' && head.length > head.trimEnd().length &&
+                head.trimEnd().dropLast(1).lastOrNull()?.isWhitespace() == false &&
+                lineHead.replace("**", "").count { it == '*' } % 2 == 0
+            if (beforeParen != null && beforeParen in "+-*/^×÷·" && !italicCloser) return false
         }
         // Digits glued to letters are identifiers or units without a space, not answers ("x2").
         if (before != null && before.isLetter() && range.first > 0 && !text[range.first - 1].isWhitespace()) return false

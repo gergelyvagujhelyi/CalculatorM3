@@ -29,7 +29,9 @@ class SolverPromptsTest {
 
     @Test
     fun `extract scientific notation`() {
-        assertEquals("1.5e10", SolverPrompts.extractAnswer("The result is\n1.5e10"))
+        // A capital E: "Use" puts the answer into the calculator, which reads a lowercase e as
+        // Euler's number (1.5e10 would be 1.5 × e × 10).
+        assertEquals("1.5E10", SolverPrompts.extractAnswer("The result is\n1.5e10"))
     }
 
     @Test
@@ -107,7 +109,7 @@ class SolverPromptsTest {
 
     @Test
     fun `scientific notation with plus`() {
-        assertEquals("2.5e+8", SolverPrompts.extractAnswer("2.5e+8"))
+        assertEquals("2.5E+8", SolverPrompts.extractAnswer("2.5e+8"))
     }
 
     // ── Hardened fallbacks (avoid confidently-wrong trailing tokens) ──
@@ -120,6 +122,20 @@ class SolverPromptsTest {
     @Test
     fun `strips thousands separators in prose`() {
         assertEquals("1234", SolverPrompts.extractAnswer("The total comes to 1,234"))
+    }
+
+    @Test
+    fun `a power of ten at the end of a working line doesn't join the answer line`() {
+        assertEquals("3E8", SolverPrompts.extractAnswer("1. 3 × 10^8\n3 × 10^8"))
+        assertEquals("3E8", SolverPrompts.parseSteps("Problem: p\n1. 3 × 10^8\nAnswer: 3 × 10^8", "")!!.usableAnswer)
+    }
+
+    @Test
+    fun `a comma after a decimal point isn't a thousands separator`() {
+        // 1.234,567 is 1234.567 in Europe; dropping the comma made it 1.234567.
+        assertEquals("", SolverPrompts.extractAnswer("1000 + 234,567 = 1.234,567"))
+        assertEquals("", SolverPrompts.extractAnswer("The answer is 1.234,567"))
+        assertEquals("1234.5", SolverPrompts.extractAnswer("Total: 1,234.5"))
     }
 
     @Test
@@ -349,5 +365,49 @@ class SolverPromptsTest {
     fun `working without a numeric result can't be checked and is accepted`() {
         assertEquals("0.25", SolverPrompts.extractAnswer("1 ÷ 4 = \\frac{1}{4}\n0.25"))
         assertEquals("42", SolverPrompts.extractAnswer("I read 6 × 7.\n42"))
+    }
+
+    @Test
+    fun `a power written with two stars isn't read as one number`() {
+        // "2**10" is 1024, not 210; it's left to the user rather than guessed.
+        assertEquals("", SolverPrompts.extractAnswer("2**10"))
+        assertEquals("", SolverPrompts.extractAnswer("5 ** 2"))
+        assertEquals("42", SolverPrompts.extractAnswer("**42**"))
+    }
+
+    @Test
+    fun `a bold aside in brackets after a number isn't a power`() {
+        assertEquals("12", SolverPrompts.extractAnswer("Total: 12 **(rounded)**"))
+        assertEquals("", SolverPrompts.extractAnswer("2**(3)"))
+    }
+
+    @Test
+    fun `a bold answer with a bracketed aside is still read`() {
+        assertEquals("17", SolverPrompts.extractAnswer("The answer is **17** (12 + 5)"))
+        assertEquals("0.25", SolverPrompts.extractAnswer("**0.25** (1/4)"))
+    }
+
+    @Test
+    fun `a decimal in brackets after a symbolic answer is read`() {
+        assertEquals("0.25", SolverPrompts.extractAnswer("x = \\frac{1}{4} (0.25)"))
+        assertEquals("0.5", SolverPrompts.extractAnswer("50% (0.5)"))
+    }
+
+    @Test
+    fun `a bold closer glued to an aside isn't a power`() {
+        assertEquals("17", SolverPrompts.extractAnswer("The answer is **17**(12 + 5)"))
+        assertEquals("", SolverPrompts.extractAnswer("2**10"))
+    }
+
+    @Test
+    fun `a power after a bold label isn't read as one number, and an italic aside still is`() {
+        assertEquals("", SolverPrompts.extractAnswer("**Answer: 2**10"))
+        assertEquals("0.25", SolverPrompts.extractAnswer("*1/4* (0.25)"))
+    }
+
+    @Test
+    fun `a star glued to a number before a bracket multiplies unless italics were opened`() {
+        assertEquals("", SolverPrompts.extractAnswer("2* (3)"))
+        assertEquals("0.25", SolverPrompts.extractAnswer("*1/4* (0.25)"))
     }
 }

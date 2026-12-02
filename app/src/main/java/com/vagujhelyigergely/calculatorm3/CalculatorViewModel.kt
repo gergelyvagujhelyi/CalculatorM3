@@ -243,10 +243,19 @@ class CalculatorViewModel(
         private const val MAX_HISTORY_SIZE = 100
         private const val MAX_EXPRESSION_LENGTH = 200
         private const val MAX_PAREN_DEPTH = 20
+        /**
+         * Characters around a number (see [operandAround]): operators, brackets, √, !, and π, e
+         * and %, which multiply by what follows ("1.5π2.5" is two numbers).
+         */
+        private val OPERAND_BOUNDARIES = setOf('+', '-', '×', '÷', '−', '^', '(', ')', '√', '!', 'π', 'e', '%')
+
+        /** [c] ends a number: one of [OPERAND_BOUNDARIES], or a function name's letter ("sin"). */
+        private fun isOperandBoundary(c: Char) = c in OPERAND_BOUNDARIES || (c.isLetter() && c != 'E')
+
         /** Characters that end a number: a decimal point can't follow them. */
         private val NUMBER_ENDING_CHARS = setOf('π', 'e', '%', '!', ')')
 
-        /** Largest |x| for x!: whole numbers exactly, fractions via the Gamma function. */
+        /** Largest |x| for x!: whole numbers by multiplying (see [factorial]), fractions via the Gamma function. */
         private const val MAX_FACTORIAL = 99
 
         /** Digits shown for a result that used a factorial of a fraction. */
@@ -363,6 +372,18 @@ class CalculatorViewModel(
         /** Integer exponents handled exactly by BigDecimal.pow (its documented limit). */
         private const val MAX_EXACT_POW_EXPONENT = 999_999_999
 
+        /** An E after a number's digits with no exponent digits after it (and its sign, if any). */
+        // The keypad's "−" counts as the sign too: "1E−2" is 0.01, as the tokenizer reads it. A
+        // sign goes with the E only when nothing it could apply to follows ("1E+", "1E+×2");
+        // before π, e, a bracket or a function it's an operator ("1E−π" is 1 − π, not 1π).
+        private val exponentDigitRun = Regex("(?<=[\\d.])E[+\\-−]?(\\d+)")
+
+        private val unfinishedExponent =
+            Regex("(?<=[\\d.])E(?:[+\\-−](?=\$|[+\\-−×÷^)])|(?![+\\-−]?\\d))")
+
+        /** Keys that still work inside a number in E notation (see [insideENotation]). */
+        private val E_NOTATION_SAFE_LABELS = setOf("0", "1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "⌫", "=", "AC", "+/−")
+
         /** Keys that begin a new entry when pressed right after "=" (see [justEvaluated]). */
         private val NEW_ENTRY_LABELS = setOf("0", "1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "π", "e", "( )", "ln", "log", "sin", "cos", "tan")
 
@@ -429,6 +450,107 @@ class CalculatorViewModel(
         cursorPosition += text.length
     }
 
+    /**
+     * After a deletion, a point may be glued to π, e, a bracket or a function, which can't be
+     * evaluated. Keep the value instead: "2.π" (from "2.5π") drops the point, as 2. is 2, and
+     * "π.5" (from "π5.5") becomes "π0.5". False when the deletion can't be kept: a point with no
+     * digit before it would go with its number (".5π" → ".π" isn't π), it merged two
+     * numbers into one that can't be read (unless one already couldn't: [unreadableBefore], as in a
+     * scanned "1.2.3"), or the "0" doesn't fit the length limit.
+     */
+    private fun unglueDecimalPoint(unreadableBefore: Boolean): Boolean {
+        if (isUnreadableNumber(operandAround(cursorPosition)) && !unreadableBefore) return false
+        val before = expression.getOrNull(cursorPosition - 1)
+        val after = expression.getOrNull(cursorPosition)
+        if (before == '.' && (after == 'π' || after == 'e' || after == '(' ||
+                FUNCTION_NAMES.any { expression.startsWith(it, cursorPosition) })
+        ) {
+            if (expression.getOrNull(cursorPosition - 2)?.isDigit() != true) return false
+            expression = expression.removeRange(cursorPosition - 1, cursorPosition)
+            cursorPosition--
+        } else if (after == '.' && before != null && before in NUMBER_ENDING_CHARS) {
+            if (!fitsLengthLimit(expression.length + 1)) return false
+            expression = expression.substring(0, cursorPosition) + "0" + expression.substring(cursorPosition)
+        }
+        return true
+    }
+
+    /**
+     * Two points ("2.5.5"), a point after the E of E notation ("1E+5000.5"), or an E with no
+     * digit before it ("E+5000", which the tokenizer would skip and read as 5000; ".E+5000"). An E still
+     * waiting for its exponent ("1E+", while deleting) is fine.
+     */
+    private fun isUnreadableNumber(operand: String): Boolean {
+        val e = operand.indexOf('E')
+        return operand.count { it == '.' } > 1 ||
+            (e >= 0 && (operand.indexOf('.', e) >= 0 || !hasMantissaBefore(operand, e)))
+    }
+
+    /**
+     * True with the cursor inside a number in E notation ("1.5|E3", "1.5E|3"), where only digits
+     * can go: π, a function or an operator there would split the number or change what the E
+     * applies to ("1.5πE3" is 1.5 × π × 1000).
+     */
+    private fun insideENotation(): Boolean {
+        val before = expression.getOrNull(cursorPosition - 1) ?: return false
+        // Right after an E or its sign ("1E|", "1E+|"), only the exponent's digits can follow.
+        if (before == 'E' && hasMantissaBefore(expression, cursorPosition - 1)) return true
+        if (isExponentSign(cursorPosition - 1)) return true
+        val after = expression.getOrNull(cursorPosition) ?: return false
+        // The exponent's own sign ("1E|+5000", "1E+|5000") is part of the number; any other
+        // operator, bracket or constant beside the cursor means it's outside the number.
+        if (isOperandBoundary(before) && !isExponentSign(cursorPosition - 1)) return false
+        if (isOperandBoundary(after) && !isExponentSign(cursorPosition)) return false
+        return operandAround(cursorPosition).contains('E')
+    }
+
+    /** How many digits all exponents in [expr] have together ("1E+50×2E3" has 3). */
+    private fun exponentDigits(expr: String): Int =
+        exponentDigitRun.findAll(expr).sumOf { it.groupValues[1].length }
+
+    /**
+     * After a deletion, an E or an exponent's sign now meets a sign that was an operator
+     * ("1.5E3+2" → "1.5E+2" is 150, not 1502; "1E+5−2" → "1E+−2"): the deletion is refused.
+     */
+    private fun joinsExponentToASign(): Boolean {
+        if (expression.getOrNull(cursorPosition) !in setOf('+', '-', '−')) return false
+        val before = expression.getOrNull(cursorPosition - 1)
+        return (before == 'E' && hasMantissaBefore(expression, cursorPosition - 1)) ||
+            isExponentSign(cursorPosition - 1)
+    }
+
+    /** The "+" or "-" at [i] is the sign of an exponent: "1E+5000". */
+    private fun isExponentSign(i: Int): Boolean = isExponentSign(expression, i)
+
+    /**
+     * The "+", "-" or "−" at [i] of [expr] follows the E of a number: "1E+5000", "1.E+5000", and
+     * "1E−2" (left by deleting, read as 0.01 like "1E-2").
+     */
+    private fun isExponentSign(expr: String, i: Int): Boolean {
+        val c = expr.getOrNull(i)
+        return (c == '+' || c == '-' || c == '−') && expr.getOrNull(i - 1) == 'E' && hasMantissaBefore(expr, i - 1)
+    }
+
+    /** Digits (and at most a point) end right before index [e] of [expr]: "1E", "1.E", ".5E", not ".E". */
+    private fun hasMantissaBefore(expr: String, e: Int): Boolean {
+        var i = e - 1
+        var digits = 0
+        while (i >= 0 && (expr[i].isDigit() || expr[i] == '.')) { if (expr[i].isDigit()) digits++; i-- }
+        return digits > 0
+    }
+
+    /**
+     * The number the cursor is in, between operators and brackets. The sign of an exponent
+     * ("1E+5000" from history) belongs to the number, not an operator.
+     */
+    private fun operandAround(cursor: Int, expr: String = expression): String {
+        fun isBoundary(i: Int) = isOperandBoundary(expr[i]) &&
+            !isExponentSign(expr, i)
+        val start = (cursor - 1 downTo 0).firstOrNull { isBoundary(it) }?.plus(1) ?: 0
+        val end = (cursor until expr.length).firstOrNull { isBoundary(it) } ?: expr.length
+        return expr.substring(start, end)
+    }
+
     private fun deleteAtCursor() {
         if (cursorPosition > 0) {
             expression = expression.substring(0, cursorPosition - 1) + expression.substring(cursorPosition)
@@ -488,6 +610,20 @@ class CalculatorViewModel(
             }
         }
         if (label == "AC" || label == "=") typingInRoot = false
+        // Right after an E with no sign yet ("1E|5", "1E|"), − and + type the exponent's sign:
+        // an ASCII "-" or "+", the only ones an exponent takes.
+        if ((label == "−" || label == "+") && expression.getOrNull(cursorPosition - 1) == 'E' &&
+            hasMantissaBefore(expression, cursorPosition - 1) && !isExponentSign(cursorPosition)
+        ) {
+            insertAtCursor(if (label == "−") "-" else "+")
+            updatePreview()
+            saveState()
+            return
+        }
+        if (insideENotation() &&
+            // Between the E and its sign ("1E|+5000") not even a digit: "1E7+5000" adds 5000.
+            (label !in E_NOTATION_SAFE_LABELS || (isExponentSign(cursorPosition) && label.length == 1 && label[0].isDigit()))
+        ) return
         when (label) {
             "AC" -> {
                 expression = ""
@@ -498,32 +634,73 @@ class CalculatorViewModel(
             }
             "⌫" -> {
                 if (expression.isNotEmpty() && cursorPosition > 0) {
+                    val beforeDelete = expression
+                    val cursorBeforeDelete = cursorPosition
                     val charBefore = expression[cursorPosition - 1]
-                    val function = if (charBefore == '(') functionBefore(expression, cursorPosition - 1) else null
-                    if (function != null) {
-                        // Delete √( (or ln(, log() together, and the matching )
-                        val nameStart = cursorPosition - 1 - function.length
-                        val closingIndex = findMatchingClose(expression, cursorPosition - 1)
-                        expression = if (closingIndex != null) {
-                            expression.removeRange(closingIndex, closingIndex + 1)
-                                .removeRange(nameStart, cursorPosition)
-                        } else {
-                            expression.removeRange(nameStart, cursorPosition)
+                    // A function is removed as a whole: from right after its "(" ("√(|9)"), from right
+                    // after its ")" ("√(9)|"), or from between its name and "(" ("sin|(30)", where
+                    // deleting one letter would leave "si(30)", read as plain (30)).
+                    val nameBefore = FUNCTION_NAMES.firstOrNull {
+                        it.length > 1 && cursorPosition >= it.length && expression.startsWith(it, cursorPosition - it.length)
+                    }
+                    val openAfterName = if (charBefore == '(') functionBefore(expression, cursorPosition - 1) else null
+                    val closeOpen = if (charBefore == ')') findMatchingOpen(expression, cursorPosition - 1) else null
+                    val closeName = closeOpen?.let { functionBefore(expression, it) }
+                    when {
+                        // A name without brackets (scanned "2sin30", "2√9"): what it multiplied
+                        // stays a product, "2×30", rather than becoming one number, 230.
+                        (nameBefore ?: "√".takeIf { charBefore == '√' }) != null &&
+                            expression.getOrNull(cursorPosition) != '(' -> {
+                            val nameStart = cursorPosition - (nameBefore ?: "√").length
+                            expression = expression.removeRange(nameStart, cursorPosition)
+                            val shift = keepSignedFactor(nameStart) + repairJoin(nameStart)
+                            cursorPosition = nameStart + beforeAddedZero(nameStart, shift)
                         }
-                        cursorPosition = nameStart
-                    } else if (charBefore == ')') {
-                        val openIndex = findMatchingOpen(expression, cursorPosition - 1)
-                        val wrapper = openIndex?.let { functionBefore(expression, it) }
-                        if (openIndex != null && wrapper != null) {
-                            // Delete √( and ) (or ln( … )), keep cursor at end of inner content
-                            expression = expression.removeRange(cursorPosition - 1, cursorPosition)
-                                .removeRange(openIndex - wrapper.length, openIndex + 1)
-                            cursorPosition = cursorPosition - 2 - wrapper.length
-                        } else {
+                        nameBefore != null ->
+                            removeFunction(cursorPosition - nameBefore.length, cursorPosition, FunctionEdge.NAME)
+                        openAfterName != null ->
+                            removeFunction(cursorPosition - 1 - openAfterName.length, cursorPosition - 1, FunctionEdge.OPEN)
+                        closeOpen != null && closeName != null ->
+                            removeFunction(closeOpen - closeName.length, closeOpen, FunctionEdge.CLOSE)
+                        else -> {
+                            val previous = expression
+                            val previousCursor = cursorPosition
+                            // Whether the numbers on both sides of what's deleted were already
+                            // unreadable (a scanned "1.2.3"): then ⌫ must still work.
+                            val unreadableBefore = isUnreadableNumber(operandAround(cursorPosition - 1)) ||
+                                isUnreadableNumber(operandAround(cursorPosition))
+                            val deleted = expression[cursorPosition - 1]
+                            // "1E|+5000" → "1+5000" would add 5000; the sign must go first.
+                            if (deleted == 'E' && isExponentSign(cursorPosition)) return
                             deleteAtCursor()
+                            // A plain "(" takes its ")" with it: "2(3+4)" → "2×3+4", not "2×3+4)".
+                            // What followed the ")" stays a product ("2(3)4" → "2×3×4").
+                            val close = if (deleted == '(') findMatchingClose(expression, cursorPosition - 1) else null // scans from the cursor
+                            if (close != null) {
+                                expression = expression.removeRange(close, close + 1)
+                                if (close > cursorPosition) repairJoin(close)
+                            }
+                            if (deleted == '(') keepSignedFactor(cursorPosition)
+                            // A bracket, π, e, "!" or "%" between two numbers multiplied them: keep
+                            // that product ("(2)3" → "(2×3", not 23). An operator's numbers just join.
+                            if (deleted in "()πe!%") cursorPosition += repairJoin(cursorPosition).coerceAtMost(0)
+                            // Refused when it would merge two numbers into an unreadable one
+                            // ("2.5+.5" → "2.5.5", "1E+5000+.5" → "1E+5000.5").
+                            // Also when the repair put back what was deleted (the "0" of "π0.5"):
+                            // then the cursor mustn't move either.
+                            if (!unglueDecimalPoint(unreadableBefore) || expression == previous ||
+                                joinsExponentToASign()
+                            ) {
+                                expression = previous
+                                cursorPosition = previousCursor
+                            }
                         }
-                    } else {
-                        deleteAtCursor()
+                    }
+                    // Whatever was removed, digits that followed it mustn't join an exponent:
+                    // "1E+(2)" is 1 + 2, "1E+2" would be 100.
+                    if (exponentDigits(expression) > exponentDigits(beforeDelete)) {
+                        expression = beforeDelete
+                        cursorPosition = cursorBeforeDelete
                     }
                 }
             }
@@ -560,19 +737,42 @@ class CalculatorViewModel(
                 // Find the start of the operand the cursor is in
                 val boundaryChars = setOf('+', '−', '×', '÷', '^', '(', ')', '√', '!')
                 val operandStart = (cursorPosition - 1 downTo 0)
-                    .firstOrNull { expression[it] in boundaryChars }
+                    // The sign of an exponent ("1E+5000" from history) is part of the number.
+                    .firstOrNull { (expression[it] in boundaryChars || isBinaryMinus(it)) &&
+                        !isExponentSign(it) }
                     ?.plus(1) ?: 0
 
-                // If cursor is right at a boundary, check if there's an operand ahead
-                val effectiveStart = if (operandStart >= cursorPosition && operandStart > 0) {
-                    val ch = expression.getOrNull(operandStart)
-                    if (ch != null && (ch.isDigit() || ch == '.' || ch == '-' || ch == 'π')) {
-                        operandStart // negate the operand starting here
-                    } else {
-                        0 // no operand ahead (e.g. after ')'), negate whole expression
+                val ch = expression.getOrNull(operandStart)
+                val effectiveStart = when {
+                    // Right after ")" or "!", what follows is multiplied ("(2)5", "3!e", "(2)sin(30)"):
+                    // a "-" there would read as a subtraction, so negate the whole product instead.
+                    operandStart > 0 && expression[operandStart - 1] in ")!" ->
+                        productStart(expression, operandStart - 1)
+                    // If cursor is right at a boundary, check if there's an operand ahead
+                    operandStart >= cursorPosition && operandStart > 0 -> {
+                        val operandAhead = ch != null && (ch.isDigit() || ch == '.' || ch == '-' || ch == 'π' ||
+                            ch == 'e' || ch == '(' || FUNCTION_NAMES.any { expression.startsWith(it, operandStart) })
+                        if (operandAhead) {
+                            // Between a function and its bracket ("√|(9)"): the sign goes before
+                            // the function, not inside it ("√-(9)" can't be evaluated).
+                            val function = if (ch == '(') functionBefore(expression, operandStart) else null
+                            val start = operandStart - (function?.length ?: 0)
+                            val before = expression.getOrNull(start - 1)
+                            if (function != null && before == '-' && !isBinaryMinus(start - 1)) {
+                                start - 1 // "-√|(9)": the sign already there is removed again
+                            } else if (function != null && before != null &&
+                                (before.isDigit() || before == '.' || before in NUMBER_ENDING_CHARS)
+                            ) {
+                                // "2√|(9)" is 2 × √9: "2-√(9)" would subtract, so negate the product.
+                                productStart(expression, start - 1)
+                            } else {
+                                start // negate the operand starting here
+                            }
+                        } else {
+                            0 // no operand ahead, negate whole expression
+                        }
                     }
-                } else {
-                    operandStart
+                    else -> operandStart
                 }
 
                 if (effectiveStart < expression.length && expression[effectiveStart] == '-') {
@@ -587,7 +787,8 @@ class CalculatorViewModel(
             }
             "%" -> {
                 val charBefore = if (cursorPosition > 0) expression[cursorPosition - 1] else null
-                if (charBefore != null && charBefore.isDigit()) {
+                // Not right before a point: "2%.5" can't be evaluated.
+                if (charBefore != null && charBefore.isDigit() && expression.getOrNull(cursorPosition) != '.') {
                     insertAtCursor("%")
                 }
             }
@@ -599,10 +800,12 @@ class CalculatorViewModel(
                     if (charBefore == null || charBefore in ROOT_STARTERS) {
                         // Nothing to take the root of yet (an empty display, or right after an
                         // operator): start a root at the cursor, to be typed into, so "9 + √ 4"
-                        // reads as written: 9 + √(4).
-                        expression = expression.substring(0, cursorPosition) + "√()" + expression.substring(cursorPosition)
-                        cursorPosition += 2
-                        typingInRoot = true
+                        // reads as written: 9 + √(4). Not right before a point: "√(4).5" is invalid.
+                        if (!touchesDecimalPoint()) {
+                            expression = expression.substring(0, cursorPosition) + "√()" + expression.substring(cursorPosition)
+                            cursorPosition += 2
+                            typingInRoot = true
+                        }
                     } else {
                         // After a number: the root of everything typed so far ("4 + 5 √" = √(9)).
                         expression = "√($expression)"
@@ -623,7 +826,7 @@ class CalculatorViewModel(
                         // A ")" is already here (a root's): step over it rather than add another.
                         cursorPosition++
                         typingInRoot = false
-                    } else {
+                    } else if (expression.getOrNull(cursorPosition) != '.') { // "(2).5" can't be evaluated
                         insertAtCursor(")")
                     }
                 } else if (charBefore != '.') {
@@ -631,17 +834,16 @@ class CalculatorViewModel(
                     if (maxParenDepth(opened) <= MAX_PAREN_DEPTH) insertAtCursor("(")
                 }
             }
-            "π" -> {
-                insertAtCursor("π")
-            }
-            "e" -> {
-                insertAtCursor("e")
+            // A constant or function glued to a decimal point ("2.π", "π.5") can only produce an
+            // invalid expression, so like "(" after a point, these keys do nothing there.
+            "π", "e" -> {
+                if (!touchesDecimalPoint()) insertAtCursor(label)
             }
             "ln", "log", "sin", "cos", "tan" -> {
                 // Like √ after an operator: the function and its brackets, typed into. After a
                 // number it multiplies (2 ln(3) = 2 × ln(3)).
                 val opened = expression.substring(0, cursorPosition) + "$label()" + expression.substring(cursorPosition)
-                if (fitsLengthLimit(opened.length) && maxParenDepth(opened) <= MAX_PAREN_DEPTH) {
+                if (!touchesDecimalPoint() && fitsLengthLimit(opened.length) && maxParenDepth(opened) <= MAX_PAREN_DEPTH) {
                     expression = opened
                     cursorPosition += label.length + 1
                     typingInRoot = true
@@ -655,7 +857,9 @@ class CalculatorViewModel(
             }
             "!" -> {
                 val charBefore = if (cursorPosition > 0) expression[cursorPosition - 1] else null
-                if (charBefore != null && (charBefore.isDigit() || charBefore == ')' || charBefore == 'π' || charBefore == 'e')) {
+                if (charBefore != null && (charBefore.isDigit() || charBefore == ')' || charBefore == 'π' || charBefore == 'e') &&
+                    expression.getOrNull(cursorPosition) != '.' // "2!.5" can't be evaluated
+                ) {
                     insertAtCursor("!")
                 }
             }
@@ -689,15 +893,20 @@ class CalculatorViewModel(
                 }
             }
             "." -> {
-                // Check the full operand around the cursor (not just before it)
-                val operatorChars = setOf('+', '-', '×', '÷', '−', '^', '(', ')', '√', '!')
-                val start = (cursorPosition - 1 downTo 0).firstOrNull { expression[it] in operatorChars }?.plus(1) ?: 0
-                val end = (cursorPosition until expression.length).firstOrNull { expression[it] in operatorChars } ?: expression.length
-                val operand = expression.substring(start, end)
+                // Check the number the point would land in: no second point, none in an exponent
+                // ("1.5E3" is fine, "1E3.5" isn't).
+                val withPoint = expression.substring(0, cursorPosition) + "." + expression.substring(cursorPosition)
                 // π, a percent, a factorial or a closing bracket ends a number, so a point right
-                // after one ("2π.", "5%.") can only produce an invalid expression.
+                // after one ("2π.", "5%.") can only produce an invalid expression; so does one right
+                // before π, e, a bracket or a function ("2.π", "2.(3)", "2.sin(30)"), or in E
+                // notation ("1E+5000.").
                 val charBefore = expression.getOrNull(cursorPosition - 1)
-                if (!operand.contains(".") && charBefore !in NUMBER_ENDING_CHARS) {
+                val charAfter = expression.getOrNull(cursorPosition)
+                val beforeConstantOrFunction = charAfter == 'π' || charAfter == 'e' || charAfter == '(' ||
+                    FUNCTION_NAMES.any { expression.startsWith(it, cursorPosition) }
+                if (!isUnreadableNumber(operandAround(cursorPosition + 1, withPoint)) && charBefore !in NUMBER_ENDING_CHARS &&
+                    !beforeConstantOrFunction
+                ) {
                     insertAtCursor(label)
                 }
             }
@@ -712,6 +921,141 @@ class CalculatorViewModel(
         if (label != "=") updatePreview()
         saveState()
     }
+
+    /**
+     * Start of the product that ends at [from] ("3+(2)5" → the "(2)5"): back past bracketed
+     * groups to the nearest + − × ÷ or unmatched "(" (an exponent's sign, "1E+5", isn't one).
+     */
+    private fun productStart(expr: String, from: Int): Int {
+        var depth = 0
+        for (i in from downTo 0) {
+            val c = expr[i]
+            when {
+                c == ')' -> depth++
+                c == '(' -> if (depth == 0) return i + 1 else depth--
+                // Not "^": a power belongs to its base's product ("2^(3)" → "-2^(3)").
+                depth == 0 && (c in "+−×÷" || isBinaryMinus(i, expr)) &&
+                    !isExponentSign(expr, i) -> return i + 1
+            }
+        }
+        return 0
+    }
+
+    /**
+     * Removes the function whose name starts at [nameStart] and whose "(" is at [open]: with its
+     * brackets when they hold nothing, a single number or constant, or the whole expression;
+     * otherwise only the name, so the brackets keep the grouping ("2×√(3+4)" → "2×(3+4)", not
+     * 2×3+4; "1÷√(2π)" → "1÷(2π)"). What's left is then joined up with [repairJoin], so it stays
+     * the product it was: "2sin(30)" → "2×30", not 230. The cursor stays at the same place
+     * relative to what's left: before, inside or after it.
+     */
+    private fun removeFunction(nameStart: Int, open: Int, edge: FunctionEdge) {
+        val close = findMatchingClose(expression, open)
+        val content = expression.substring(open + 1, close ?: expression.length)
+        val nameLength = open - nameStart
+        val whole = nameStart == 0 && (close == null || close == expression.lastIndex)
+        val single = content.all { it.isDigit() || it == '.' } || content == "π" || content == "e"
+        if (whole || single) {
+            expression = (if (close != null) expression.removeRange(close, close + 1) else expression)
+                .removeRange(nameStart, open + 1)
+            val left = repairJoin(nameStart)
+            val contentEnd = nameStart + left + content.length
+            val right = if (content.isEmpty()) 0 else repairJoin(contentEnd)
+            cursorPosition = if (edge == FunctionEdge.CLOSE) contentEnd + minOf(right, 0) else nameStart + beforeAddedZero(nameStart, left)
+        } else {
+            expression = expression.removeRange(nameStart, open)
+            val left = repairJoin(nameStart) // only a point before the bracket goes: "2.(" → "2("
+            cursorPosition = when (edge) {
+                FunctionEdge.NAME -> nameStart + left
+                FunctionEdge.OPEN -> nameStart + left + 1
+                FunctionEdge.CLOSE -> cursorPosition - nameLength + left
+            }
+        }
+    }
+
+    /**
+     * [shift] from [repairJoin] at [at] for placing the cursor: a "0" it put before a lone point
+     * ("π.5" → "π0.5") starts the number, so the cursor stays before it, as typing would expect.
+     */
+    private fun beforeAddedZero(at: Int, shift: Int) =
+        if (shift == 1 && expression.getOrNull(at) == '0' && expression.getOrNull(at + 1) == '.') 0 else shift
+
+    /**
+     * Keeps the expression readable where two pieces meet at [at] after something was removed
+     * between them: two numbers get a "×" ("2" and "30" → "2×30"), a point before π, e, a bracket
+     * or a function goes ("2.π" → "2π", as 2. is 2), and a point after π, e, ")", "!" or "%" gets a
+     * "0" ("π.5" → "π0.5"). Returns how far what was at [at] moved: −1, 0 or 1.
+     */
+    private fun repairJoin(at: Int): Int {
+        val a = expression.getOrNull(at - 1)
+        val b = expression.getOrNull(at)
+        fun numeric(c: Char?) = c != null && (c.isDigit() || c == '.')
+        return when {
+            a == '.' && (b == 'π' || b == 'e' || b == '(' || FUNCTION_NAMES.any { expression.startsWith(it, at) }) -> {
+                if (expression.getOrNull(at - 2)?.isDigit() == true) {
+                    expression = expression.removeRange(at - 1, at)
+                    -1
+                } else {
+                    // A lone point is 0 (scanned "2+.√9"): keep that value.
+                    expression = expression.replaceRange(at - 1, at, "0")
+                    0
+                }
+            }
+            b == '.' && a != null && a in NUMBER_ENDING_CHARS -> {
+                expression = expression.substring(0, at) + "0" + expression.substring(at)
+                1
+            }
+            numeric(a) && numeric(b) -> {
+                // A point at the join ends or starts its number: "2." is 2 and a lone "." is 0
+                // ("2.√5" → "2×5", "2+.√9" → "2+0×9", not "2.×5" or "+.×9").
+                var join = at
+                if (a == '.' && expression.getOrNull(at - 2)?.isDigit() == true) {
+                    expression = expression.removeRange(at - 1, at)
+                    join--
+                } else if (a == '.') {
+                    expression = expression.replaceRange(at - 1, at, "0")
+                }
+                if (b == '.' && expression.getOrNull(join + 1)?.isDigit() != true) {
+                    expression = expression.replaceRange(join, join + 1, "0")
+                }
+                expression = expression.substring(0, join) + "×" + expression.substring(join)
+                join + 1 - at
+            }
+            else -> 0
+        }
+    }
+
+    /**
+     * After a function name or "(" was removed at [at], a sign that was its argument's ("2sin-30",
+     * "2(-3)") would subtract from what's before it ("2-30"): put a "×" in to keep the product.
+     * Returns the change in length at [at]: 0 or 1.
+     */
+    private fun keepSignedFactor(at: Int): Int {
+        val a = expression.getOrNull(at - 1) ?: return 0
+        val sign = expression.getOrNull(at)
+        // The keypad's "−" as well as a scanned "-".
+        if ((sign != '-' && sign != '−') || !(a.isDigit() || a == '.' || a in NUMBER_ENDING_CHARS)) return 0
+        if (!fitsLengthLimit(expression.length + 1)) return 0
+        expression = expression.substring(0, at) + "×" + expression.substring(at)
+        return 1
+    }
+
+    /** Where ⌫ was pressed on a function: between its name and "(", after "(", or after ")". */
+    private enum class FunctionEdge { NAME, OPEN, CLOSE }
+
+    /**
+     * An ASCII "-" right after a number, ")" or "!" ("2-5", "(2)-5", scanned) subtracts, as the
+     * tokenizer reads it; +/− only puts a sign after an operator or "(", or negates a product.
+     */
+    private fun isBinaryMinus(i: Int, expr: String = expression): Boolean {
+        if (expr.getOrNull(i) != '-') return false
+        val before = expr.getOrNull(i - 1) ?: return false
+        return before.isDigit() || before == '.' || before in NUMBER_ENDING_CHARS
+    }
+
+    /** A decimal point right before or after the cursor. */
+    private fun touchesDecimalPoint() =
+        expression.getOrNull(cursorPosition - 1) == '.' || expression.getOrNull(cursorPosition) == '.'
 
     private fun findMatchingClose(expr: String, openIndex: Int): Int? {
         var depth = 1
@@ -742,7 +1086,7 @@ class CalculatorViewModel(
      */
     private fun updatePreview() {
         val evaluable = closeBrackets(stripDanglingOperators(expression))
-        if (evaluable.none { it.isDigit() || it == 'π' }) {
+        if (evaluable.none { it.isDigit() || it == 'π' || it == 'e' }) {
             result = ""
             return
         }
@@ -777,7 +1121,8 @@ class CalculatorViewModel(
 
     /** Drop operators that lack an operand at either end, exactly as "=" does before evaluating. */
     private fun stripDanglingOperators(expr: String): String {
-        var stripped = expr.trimStart('+', '×', '÷', '^')
+        // An exponent still being typed, anywhere ("1E+", "1E+×2", "(1E)"): the number without it.
+        var stripped = expr.replace(unfinishedExponent, "").trimStart('+', '×', '÷', '^')
         // So do brackets and roots opened but not typed into yet ("9 + (", "9 + √()"), with
         // the operator before them.
         while (true) {
@@ -1129,7 +1474,7 @@ class CalculatorViewModel(
                         '!' -> {
                             val intVal = try { a.v.intValueExact() } catch (_: ArithmeticException) { null }
                             stack.addLast(SVal(when {
-                                // Whole numbers: exact, as before.
+                                // Whole numbers: multiplied up, rounding like × from 37! on.
                                 intVal != null && intVal in 0..MAX_FACTORIAL -> factorial(intVal.toLong())
                                 // Fractions: x! = Γ(x + 1), e.g. 0.5! = √π / 2.
                                 intVal == null && a.v.abs() <= BigDecimal(MAX_FACTORIAL) -> gammaFactorial(a.v)
@@ -1325,6 +1670,11 @@ class CalculatorViewModel(
         return bigLn(x).divide(LN10, LN_MC)
     }
 
+    /**
+     * n! multiplied up with the same rounding as ×, so it agrees with the calculator's own
+     * products (n! − n × (n−1)! and 40! × 1 − 40! are 0). From 37! on that's not the exact value:
+     * exact factorials mixed with rounded products left differences such as 5728000000000.
+     */
     private fun factorial(n: Long): BigDecimal {
         var result = BigDecimal.ONE
         for (i in 2..n) result = result.multiply(BigDecimal(i), MC)

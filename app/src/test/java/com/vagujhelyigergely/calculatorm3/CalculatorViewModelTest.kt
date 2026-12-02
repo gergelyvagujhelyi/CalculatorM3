@@ -1315,6 +1315,164 @@ class CalculatorViewModelTest {
     }
 
     @Test
+    fun signToggleBetweenRootAndBracketNegatesTheWholeProduct() {
+        // "2√|(9)" is 2 × √9: a "-" before the √ would make it a subtraction (2-√(9)).
+        tap("9", "√")
+        vm.moveCursorTo(0)
+        tap("2")
+        assertExpression("2√(9)")
+        vm.moveCursorTo(2)
+        tap("+/−")
+        assertExpression("-2√(9)")
+        tap("+/−") // toggles back
+        assertExpression("2√(9)")
+        tap("AC", "9", "√")
+        vm.moveCursorTo(0)
+        tap("π")
+        vm.moveCursorTo(2)
+        tap("+/−")
+        assertExpression("-π√(9)")
+        // After an operator the sign still goes right before the root.
+        tap("AC", "9", "√")
+        vm.moveCursorTo(0)
+        tap("1", "+")
+        vm.moveCursorTo(3)
+        tap("+/−")
+        assertExpression("1+-√(9)")
+    }
+
+    @Test
+    fun signToggleBetweenRootAndBracketTogglesBack() {
+        tap("9", "√")
+        vm.moveCursorTo(1) // "√|(9)"
+        tap("+/−")
+        assertExpression("-√(9)")
+        tap("+/−")
+        assertExpression("√(9)")
+        tap("AC", "9", "√")
+        vm.moveCursorTo(0)
+        tap("1", "+")
+        vm.moveCursorTo(3) // "1+√|(9)"
+        tap("+/−")
+        assertExpression("1+-√(9)")
+        tap("+/−")
+        assertExpression("1+√(9)")
+    }
+
+    @Test
+    fun theKeypadMinusAfterAnEIsTheExponentsSign() {
+        // A scanned "1E−2" reads as 0.01, not 1 − 2.
+        vm.setExpressionFromScan("1E−2")
+        assertResult("0.01")
+        vm.moveCursorTo(2)
+        // It counts as a sign already: − there adds no second one.
+        tap("−")
+        assertExpression("1E−2")
+        tapEquals()
+        assertExpression("0.01")
+    }
+
+    @Test
+    fun aSignAfterADanglingEBeforeAConstantOrBracketStaysAnOperator() {
+        // A scanned "1E−π" is 1 − π, not the product 1π.
+        vm.setExpressionFromScan("1E−π")
+        tapEquals()
+        assertExpression("-2.14159265358979323846264338328")
+        vm.setExpressionFromScan("1E+(3)")
+        tapEquals()
+        assertExpression("4")
+        // A sign with nothing to apply to still goes with the E.
+        vm.setExpressionFromScan("1E+×2")
+        tapEquals()
+        assertExpression("2")
+    }
+
+    @Test
+    fun backspaceDoesntTurnAnOperatorIntoAnExponentSign() {
+        // "1.5E3+2" → ⌫ on the 3 would leave "1.5E+2" (150, not 1502): refused.
+        vm.setExpressionFromScan("1.5E3+2")
+        vm.moveCursorTo(5)
+        tap("⌫")
+        assertExpression("1.5E3+2")
+        vm.setExpressionFromScan("1.5E3−2")
+        vm.moveCursorTo(5)
+        tap("⌫")
+        assertExpression("1.5E3−2")
+        // "1E+5−2" → ⌫ on the 5 would leave "1E+−2", then "1E−2" (0.01): refused too.
+        vm.setExpressionFromScan("1E+5−2")
+        vm.moveCursorTo(4)
+        tap("⌫")
+        assertExpression("1E+5−2")
+        // With nothing after it the exponent can be retyped.
+        vm.setExpressionFromScan("1.5E3")
+        tap("⌫")
+        assertExpression("1.5E")
+        tap("−", "2")
+        assertExpression("1.5E-2")
+    }
+
+    @Test
+    fun backspaceNeverPullsDigitsIntoAnExponent() {
+        // "1E+(2)" is 1 + 2: deleting the "(" would leave "1E+2" = 100.
+        vm.setExpressionFromScan("1E+(2)")
+        vm.moveCursorTo(4)
+        tap("⌫")
+        assertExpression("1E+(2)")
+        // The same through π and a function.
+        vm.setExpressionFromScan("1E+π2")
+        vm.moveCursorTo(4)
+        tap("⌫")
+        assertExpression("1E+π2")
+        vm.setExpressionFromScan("1E+√(4)")
+        vm.moveCursorTo(5)
+        tap("⌫")
+        assertExpression("1E+√(4)")
+        // Deleting the exponent's own digits still works.
+        vm.setExpressionFromScan("1E+50")
+        tap("⌫")
+        assertExpression("1E+5")
+    }
+
+    @Test
+    fun deletingATypedBracketBeforeTheKeypadMinusKeepsTheProduct() {
+        // The − key inserts "−" (U+2212): "2(−3)" → ⌫ after "(" was "2−3" = −1, not −6.
+        tap("2", "( )", "−", "3", "( )")
+        assertExpression("2(−3)")
+        vm.moveCursorTo(2)
+        tap("⌫")
+        assertExpression("2×−3")
+        tapEquals()
+        assertExpression("-6")
+        vm.setExpressionFromScan("2√−9")
+        vm.moveCursorTo(2)
+        tap("⌫")
+        assertExpression("2×−9")
+    }
+
+    @Test
+    fun removingAFunctionBeforeALonePointKeepsTheCursorBeforeItsZero() {
+        // "π√(.5)" → ⌫ after "√(" gives "π0.5": typing goes before the 0, as for "π5.5" → "π0.5".
+        tap("√", ".", "5")
+        vm.moveCursorTo(0)
+        tap("π")
+        assertExpression("π√(.5)")
+        vm.moveCursorTo(3)
+        tap("⌫")
+        assertExpression("π0.5")
+        assertEquals(1, vm.cursorPosition)
+    }
+
+    @Test
+    fun keysWorkBetweenANumberInENotationAndAFunction() {
+        vm.loadHistoryEntry(HistoryEntry("10^5000", "1E+5000"))
+        tap("sin", "3", "0")
+        assertExpression("1E+5000sin(30)")
+        vm.moveCursorTo(7) // "1E+5000|sin(30)": outside the number
+        tap("×")
+        assertExpression("1E+5000×sin(30)")
+    }
+
+    @Test
     fun signToggleInsideSqrtTogglesBack() {
         tap("9", "√")
         vm.moveCursorTo(3) // on the 9
@@ -3079,5 +3237,756 @@ class CalculatorViewModelTest {
         vm.onButtonPress("9")
         vm.evaluateStandalone("12 + 5")
         assertEquals("9", vm.expression)
+    }
+
+    // ── Bug fixes found by probe tests ─────────────────────────────────
+
+    @Test
+    fun eShowsALivePreviewLikePi() {
+        tap("e")
+        assertResult("2.7182818284590452354") // rounded to the display width
+        tap("AC", "ln", "e")
+        assertResult("1")
+    }
+
+    @Test
+    fun signToggleBeforeAConstantOrFunctionNegatesThatOperand() {
+        tap("2", "+", "e")
+        vm.moveCursorTo(2) // right after "+"
+        tap("+/−")
+        assertExpression("2+-e")
+        tap("AC", "2", "+", "√", "9")
+        vm.moveCursorTo(2)
+        tap("+/−")
+        assertExpression("2+-√(9)")
+        tap("AC", "2", "+", "sin", "3", "0")
+        vm.moveCursorTo(2)
+        tap("+/−")
+        assertExpression("2+-sin(30)")
+        tap("+/−") // toggles back
+        assertExpression("2+sin(30)")
+    }
+
+    @Test
+    fun backspaceBetweenAFunctionNameAndItsBracketRemovesTheFunction() {
+        // Deleting one letter left "si(30)", which "=" read as plain 30.
+        tap("2", "+", "sin", "3", "0")
+        vm.moveCursorTo(5) // between "sin" and "("
+        tap("⌫")
+        assertExpression("2+30")
+        assertEquals(2, vm.cursorPosition)
+        tap("AC", "log", "1", "0", "0")
+        vm.moveCursorTo(3)
+        tap("⌫")
+        assertExpression("100")
+    }
+
+    @Test
+    fun aConstantOrFunctionNextToADecimalPointIsIgnored() {
+        // "2.π" read as the number "2.3.14…", an error.
+        tap("2", ".", "π", "e", "sin")
+        assertExpression("2.")
+        tap("5")
+        vm.moveCursorTo(0)
+        tap("π") // no point next to the cursor here: π × 2.5
+        assertExpression("π2.5")
+        vm.moveCursorTo(2) // "π2|.5"
+        tap("e", "ln")
+        assertExpression("π2.5")
+        tapEquals()
+        assertExpression("7.8539816339744830961566084582")
+    }
+
+    @Test
+    fun inexactQuotientsAndHugePowersStillRound() {
+        tap("1", "÷", "3")
+        tapEquals()
+        assertExpression("0.333333333333333333333333333333")
+        tap("AC", "1", "0", "^", "9", "9", "9", "9", "9", "9")
+        tapEquals()
+        assertResult("Error: overflow")
+        // A compact huge value isn't expanded to try an exact division.
+        vm.loadHistoryEntry(HistoryEntry("10^5000", "1E+5000"))
+        tap("÷", "2")
+        tapEquals()
+        assertResult("Error: overflow")
+    }
+
+    @Test
+    fun aRootIsntStartedRightBeforeADecimalPoint() {
+        tap(".", "5")
+        vm.moveCursorTo(0)
+        tap("√")
+        assertExpression(".5") // "√(4).5" would be invalid
+        tap("AC", "2", ".", "5")
+        vm.moveCursorTo(1) // "2|.5": after a number, √ takes the whole expression as before
+        tap("√")
+        assertExpression("√(2.5)")
+    }
+
+    @Test
+    fun roundingErrorOfRootsAndTrigStillCancels() {
+        // Products of rounded values are rounded too, so their error cancels.
+        tap("√", "2", "( )", "×", "√", "2", "( )", "−", "2")
+        assertExpression("√(2)×√(2)−2")
+        tapEquals()
+        assertExpression("0")
+        tap("AC", "√", "2", "( )", "^", "2", "−", "2")
+        tapEquals()
+        assertExpression("0")
+        tap("AC", "sin", "4", "5", "( )", "^", "2", "+", "cos", "4", "5", "( )", "^", "2", "−", "1")
+        tapEquals()
+        assertExpression("0")
+    }
+
+    @Test
+    fun signToggleOnAnAnswerInENotationNegatesTheWholeNumber() {
+        vm.loadHistoryEntry(HistoryEntry("10^5000", "1E+5000"))
+        tap("+/−")
+        assertExpression("-1E+5000")
+    }
+
+    @Test
+    fun aRoundedLargeQuotientOrRootIsntTreatedAsExact() {
+        // 10^40 ÷ 7 is rounded but has no fraction digits; it must still be multiplied with rounding.
+        tap("1", "0", "^", "4", "0", "÷", "7", "×", "7", "−", "1", "0", "^", "4", "0")
+        tapEquals()
+        assertExpression("0")
+        tap("AC", "2", "×", "1", "0", "^", "7", "0", "√", "^", "2", "−", "2", "×", "1", "0", "^", "7", "0")
+        assertExpression("√(2×10^70)^2−2×10^70")
+        tapEquals()
+        assertExpression("0")
+    }
+
+    @Test
+    fun piAndEAreRoundedValuesNotExactOnes() {
+        // e is stored to 62 digits; e × 10^61 mustn't print those digits as if they were exact.
+        tap("e", "×", "1", "0", "^", "6", "1")
+        tapEquals()
+        assertExpression("27182818284590452353602874713526620000000000000000000000000000")
+    }
+
+    @Test
+    fun continuingFromARoundedAnswerKeepsRounding() {
+        // The answer of 10^40 ÷ 7 is rounded; × 7 on it must give 10^40 back, as before.
+        tap("1", "0", "^", "4", "0", "÷", "7")
+        tapEquals()
+        tap("×", "7")
+        tapEquals()
+        assertExpression("10000000000000000000000000000000000000000")
+        tap("−", "1", "0", "^", "4", "0")
+        tapEquals()
+        assertExpression("0")
+    }
+
+    @Test
+    fun signToggleRightAfterABracketOrFactorialNegatesTheWholeProduct() {
+        // "(2)sin(30)" multiplies; a "-" after ")" would turn it into (2) − sin(30).
+        tap("( )", "2", "( )", "sin", "3", "0")
+        assertExpression("(2)sin(30)")
+        vm.moveCursorTo(3)
+        tap("+/−")
+        assertExpression("-(2)sin(30)")
+        tap("AC", "( )", "2", "( )", "5")
+        vm.moveCursorTo(3)
+        tap("+/−")
+        assertExpression("-(2)5")
+        tapEquals()
+        assertExpression("-10")
+    }
+
+    @Test
+    fun factorialsAgreeWithTheCalculatorsOwnProducts() {
+        // An exact 40! next to rounded products left differences such as 5728000000000.
+        tap("4", "0", "!", "×", "1", "−", "4", "0", "!")
+        tapEquals()
+        assertExpression("0")
+        tap("AC", "4", "0", "!", "÷", "4", "0", "−", "3", "9", "!")
+        tapEquals()
+        assertExpression("0")
+    }
+
+    @Test
+    fun aPointIsntTypedBeforeAConstantOrFunctionOrIntoENotation() {
+        tap("2", "π")
+        vm.moveCursorTo(1) // "2|π"
+        tap(".")
+        assertExpression("2π")
+        tap("AC", "2", "sin", "3", "0")
+        vm.moveCursorTo(1) // "2|sin(30)"
+        tap(".")
+        assertExpression("2sin(30)")
+        vm.loadHistoryEntry(HistoryEntry("10^5000", "1E+5000"))
+        tap(".")
+        assertExpression("1E+5000")
+    }
+
+    @Test
+    fun signToggleNextToAnImplicitProductNegatesThatProduct() {
+        // Mid-expression: only the product (2)5 is negated, not the first term.
+        tap("3", "+", "( )", "2", "( )", "5")
+        assertExpression("3+(2)5")
+        vm.moveCursorTo(5) // right after ")"
+        tap("+/−")
+        assertExpression("3+-(2)5")
+        tap("+/−") // toggles back
+        assertExpression("3+(2)5")
+        tap("+/−")
+        tapEquals()
+        assertExpression("-7")
+        // With the cursor at the end: "(2)-5" and "3!-5" read as subtractions.
+        tap("AC", "( )", "2", "( )", "5", "+/−")
+        assertExpression("-(2)5")
+        tap("AC", "3", "!", "5", "+/−")
+        assertExpression("-3!5")
+        tapEquals()
+        assertExpression("-30")
+    }
+
+    @Test
+    fun removingAFunctionDoesntGlueTwoNumbersTogether() {
+        // "2sin(30)" mustn't become 230: it stays the product 2 × 30.
+        tap("2", "sin", "3", "0")
+        vm.moveCursorTo(4) // between "sin" and "("
+        tap("⌫")
+        assertExpression("2×30")
+        // "2√(9)": typed as √(9), then 2 in front (√ after a number would wrap it instead).
+        tap("AC", "√", "9")
+        vm.moveCursorTo(0)
+        tap("2")
+        assertExpression("2√(9)")
+        vm.moveCursorTo(3) // right after "√("
+        tap("⌫")
+        assertExpression("2×9")
+        assertEquals(2, vm.cursorPosition)
+        tap("AC", "√", "9")
+        vm.moveCursorTo(0)
+        tap("2")
+        vm.moveCursorTo(5) // after the root's ")"
+        tap("⌫")
+        assertExpression("2×9")
+        assertEquals(3, vm.cursorPosition)
+        // With an operator before, nothing is glued, so the brackets still go.
+        tap("AC", "2", "+", "√", "9")
+        vm.moveCursorTo(4)
+        tap("⌫")
+        assertExpression("2+9")
+    }
+
+    @Test
+    fun removingAFunctionKeepsItsBracketsWhenDroppingThemWouldChangeTheMaths() {
+        // A number after the ")": "sin(30)5" mustn't become 305.
+        tap("sin", "3", "0", "( )", "5")
+        assertExpression("sin(30)5")
+        vm.moveCursorTo(3)
+        tap("⌫")
+        assertExpression("30×5")
+        // A sign inside: "2sin(-30)" mustn't become 2-30.
+        tap("AC", "sin", "3", "0", "+/−")
+        assertExpression("sin(-30)")
+        vm.moveCursorTo(0)
+        tap("2")
+        vm.moveCursorTo(4)
+        tap("⌫")
+        assertExpression("2(-30)")
+        // An operator inside: "2×√(3+4)" mustn't become 2×3+4.
+        tap("AC", "2", "×", "√", "3", "( )")
+        vm.moveCursorTo(5)
+        tap("+", "4")
+        assertExpression("2×√(3+4)")
+        vm.moveCursorTo(4) // right after "√("
+        tap("⌫")
+        assertExpression("2×(3+4)")
+        assertEquals(3, vm.cursorPosition)
+        // The whole expression in a root still unwraps.
+        tap("AC", "4", "+", "5", "√", "⌫")
+        assertExpression("4+5")
+    }
+
+    @Test
+    fun signToggleAfterAPowerNegatesTheWholePower() {
+        tap("2", "^", "( )", "3", "( )")
+        assertExpression("2^(3)")
+        tap("+/−")
+        assertExpression("-2^(3)")
+        tapEquals()
+        assertExpression("-8")
+    }
+
+    @Test
+    fun removingAFunctionNeverLeavesAPointNextToAConstantOrBracket() {
+        // "π√(.5)" → "π.5" or "√(5.)π" → "5.π" can't be evaluated; the value is kept instead.
+        tap("√", ".", "5")
+        vm.moveCursorTo(0)
+        tap("π")
+        assertExpression("π√(.5)")
+        vm.moveCursorTo(3) // right after "√("
+        tap("⌫")
+        assertExpression("π0.5")
+        // On its own the root still unwraps: ".5" is fine.
+        tap("AC", "√", ".", "5")
+        vm.moveCursorTo(2)
+        tap("⌫")
+        assertExpression(".5")
+    }
+
+    @Test
+    fun aPointIsntTypedRightBeforeABracket() {
+        tap("2", "( )", "3", "( )")
+        assertExpression("2(3)")
+        vm.moveCursorTo(1) // "2|(3)"
+        tap(".")
+        assertExpression("2(3)")
+    }
+
+    @Test
+    fun factorialPercentAndCloseBracketArentTypedRightBeforeAPoint() {
+        tap("2", ".", "5")
+        vm.moveCursorTo(1) // "2|.5"
+        tap("!", "%")
+        assertExpression("2.5")
+        tap("AC", "( )", "2", ".", "5")
+        vm.moveCursorTo(2) // "(2|.5"
+        tap("( )")
+        assertExpression("(2.5")
+    }
+
+    @Test
+    fun backspaceNeverLeavesAPointGluedToAConstantOrBracket() {
+        // "2.5π" → ⌫ on the 5 would leave "2.π"; the point goes too (2. is 2).
+        tap("2", ".", "5", "π")
+        vm.moveCursorTo(3)
+        tap("⌫")
+        assertExpression("2π")
+        assertEquals(1, vm.cursorPosition)
+        // "π5.5" → ⌫ on the first 5 would leave "π.5"; it reads as π × 0.5.
+        tap("AC", "π", "5", ".", "5")
+        vm.moveCursorTo(2)
+        tap("⌫")
+        assertExpression("π0.5")
+        tapEquals()
+        assertExpression("1.57079632679489661923132169164")
+    }
+
+    @Test
+    fun backspaceDoesntDropAPointWithNoDigitBeforeIt() {
+        // ".5π" → ⌫ on the 5 would leave ".π": dropping the point would make it π, not 0.5π,
+        // and a digit typed next would lose its point. The delete is refused instead.
+        tap("2", "+", ".", "5", "π")
+        assertExpression("2+.5π")
+        vm.moveCursorTo(4)
+        tap("⌫")
+        assertExpression("2+.5π")
+        assertEquals(4, vm.cursorPosition)
+        tap("AC", ".", "5", "( )", "3")
+        assertExpression(".5(3")
+        vm.moveCursorTo(2)
+        tap("⌫")
+        assertExpression(".5(3")
+    }
+
+    @Test
+    fun deletingABracketRemovesItsMatchingCloseToo() {
+        // "2(3+4)" → ⌫ after "(" left "2×3+4)", read as 2×3+4 with a stray ")".
+        tap("2", "( )", "3", "+", "4", "( )")
+        assertExpression("2(3+4)")
+        vm.moveCursorTo(2)
+        tap("⌫")
+        assertExpression("2×3+4")
+        assertEquals(1, vm.cursorPosition) // where the "(" was, as for "(2)3" → "(2|×3"
+        // What followed the ")" stays a product.
+        tap("AC", "2", "( )", "3", "( )", "4")
+        assertExpression("2(3)4")
+        vm.moveCursorTo(2)
+        tap("⌫")
+        assertExpression("2×3×4")
+        // An unclosed "(" has no ")" to remove.
+        tap("AC", "( )", "2", "×", "( )", "3", "( )")
+        assertExpression("(2×(3)")
+        vm.moveCursorTo(1)
+        tap("⌫")
+        assertExpression("2×(3)")
+    }
+
+    @Test
+    fun removingAFunctionKeepsTheBracketsAroundAProduct() {
+        // "1÷√(2π)" → "1÷2π" would be π/2, not 1/(2π).
+        tap("1", "÷", "√", "2", "π")
+        assertExpression("1÷√(2π)")
+        vm.moveCursorTo(4) // right after "√("
+        tap("⌫")
+        assertExpression("1÷(2π)")
+        // A single constant or number still loses its brackets.
+        tap("AC", "1", "÷", "√", "π")
+        vm.moveCursorTo(4)
+        tap("⌫")
+        assertExpression("1÷π")
+    }
+
+    @Test
+    fun backspaceDoesntMergeTwoDecimalsIntoOneNumber() {
+        // "2.5+.5" → ⌫ on "+" would make "2.5.5"; the delete is refused.
+        tap("2", ".", "5", "+", ".", "5")
+        vm.moveCursorTo(4) // after "+"
+        tap("⌫")
+        assertExpression("2.5+.5")
+        assertEquals(4, vm.cursorPosition)
+    }
+
+    @Test
+    fun backspaceOnlyRefusesAMergeThatAddsASecondPoint() {
+        // π, e and % separate numbers: "1.5×π2.5" → "1.5π2.5" is fine.
+        tap("1", ".", "5", "×", "π", "2", ".", "5")
+        vm.moveCursorTo(4) // after "×"
+        tap("⌫")
+        assertExpression("1.5π2.5")
+        // Input that already has two points (from a scan) can still be deleted.
+        vm.setExpressionFromScan("1.2.3")
+        tap("⌫")
+        assertExpression("1.2.")
+        tap("⌫", "⌫")
+        assertExpression("1.")
+    }
+
+    @Test
+    fun signToggleKeepsAScannedSubtractionASubtraction() {
+        // In "(2)-5" the "-" subtracts; +/− mustn't delete it and multiply instead.
+        vm.setExpressionFromScan("(2)-5")
+        tap("+/−") // cursor at the end: negates the 5
+        assertExpression("(2)--5")
+        tapEquals()
+        assertExpression("7")
+        vm.setExpressionFromScan("(2)-5")
+        vm.moveCursorTo(3) // right after ")": negates the product (2)
+        tap("+/−")
+        assertExpression("-(2)-5")
+    }
+
+    @Test
+    fun removingAnEmptyFunctionDoesntGlueItsNeighbours() {
+        tap("2", "sin")
+        vm.moveCursorTo(6)
+        tap("5")
+        assertExpression("2sin()5")
+        vm.moveCursorTo(5) // right after "sin("
+        tap("⌫")
+        assertExpression("2×5")
+        // A name without brackets (scanned "2sin30") leaves the product, not 230.
+        vm.setExpressionFromScan("2sin30")
+        vm.moveCursorTo(4)
+        tap("⌫")
+        assertExpression("2×30")
+    }
+
+    @Test
+    fun removingANameOrBracketBeforeASignKeepsTheProduct() {
+        // "2sin-30" is 2 × sin(−30): without the name, "2-30" would be a subtraction.
+        vm.setExpressionFromScan("2sin-30")
+        vm.moveCursorTo(4)
+        tap("⌫")
+        assertExpression("2×-30")
+        vm.setExpressionFromScan("2√-9")
+        vm.moveCursorTo(2)
+        tap("⌫")
+        assertExpression("2×-9")
+        vm.setExpressionFromScan("2(-3)")
+        vm.moveCursorTo(2)
+        tap("⌫")
+        assertExpression("2×-3")
+        // A minus after π was already a subtraction, and stays one.
+        vm.setExpressionFromScan("2π-3")
+        vm.moveCursorTo(2)
+        tap("⌫")
+        assertExpression("2-3")
+    }
+
+    @Test
+    fun removingARootBesideAPointLeavesAReadableProduct() {
+        // Scanned only: the keypad doesn't put √ next to a point. A lone "." is 0 and "2." is 2.
+        vm.setExpressionFromScan("2+.√9")
+        vm.moveCursorTo(4)
+        tap("⌫")
+        assertExpression("2+0×9")
+        vm.setExpressionFromScan("2.√5")
+        vm.moveCursorTo(3)
+        tap("⌫")
+        assertExpression("2×5")
+    }
+
+    @Test
+    fun anExponentSignCanBeTypedBackRightAfterTheE() {
+        // "1E-5" → ⌫ on the sign → "1E|5": − puts the sign back (an ASCII "-", the one an
+        // exponent takes), + too; other keys still do nothing there.
+        vm.setExpressionFromScan("1E-5")
+        vm.moveCursorTo(3)
+        tap("⌫")
+        assertExpression("1E5")
+        tap("−")
+        assertExpression("1E-5")
+        tap("⌫", "+")
+        assertExpression("1E+5")
+        tap("⌫", "×")
+        assertExpression("1E5")
+        tap("−", "=")
+        assertExpression("0.00001")
+    }
+
+    @Test
+    fun backspaceOnTheEOfASignedExponentIsRefused() {
+        // "1E|+5000" → "1+5000" would add 5000 to 1.
+        vm.loadHistoryEntry(HistoryEntry("10^5000", "1E+5000"))
+        vm.moveCursorTo(2)
+        tap("⌫")
+        assertExpression("1E+5000")
+        // Without a sign the digits just join, as for any other deletion.
+        vm.setExpressionFromScan("1E5")
+        vm.moveCursorTo(2)
+        tap("⌫")
+        assertExpression("15")
+    }
+
+    @Test
+    fun anAsciiMinusAfterANumberIsASubtractionForSignToggle() {
+        vm.setExpressionFromScan("2-5")
+        tap("+/−")
+        assertExpression("2--5")
+        vm.setExpressionFromScan("5-(3)")
+        tap("+/−")
+        assertExpression("5--(3)")
+        tapEquals()
+        assertExpression("8")
+    }
+
+    @Test
+    fun backspaceCountsPointsOnBothSidesOfWhatItDeletes() {
+        vm.setExpressionFromScan("2+1.2.3")
+        vm.moveCursorTo(2)
+        tap("⌫")
+        assertExpression("21.2.3")
+    }
+
+    @Test
+    fun removingAFunctionAroundAConstantNextToAPointDropsThePoint() {
+        // "2.π" can't be evaluated; 2. is 2, so the point goes.
+        vm.setExpressionFromScan("2.√(π)")
+        vm.moveCursorTo(4)
+        tap("⌫")
+        assertExpression("2π")
+        vm.setExpressionFromScan("√(5.)π")
+        vm.moveCursorTo(5) // after the root's ")"
+        tap("⌫")
+        assertExpression("5π")
+    }
+
+    @Test
+    fun removingAFunctionNextToAPointNeverLeavesThePointGlued() {
+        vm.setExpressionFromScan("2.sin()π")
+        vm.moveCursorTo(6) // right after "sin("
+        tap("⌫")
+        assertExpression("2π")
+        vm.setExpressionFromScan("2.sinπ")
+        vm.moveCursorTo(5) // after "sin"
+        tap("⌫")
+        assertExpression("2π")
+        // A bare name or root before a point: "πsin.5" → "π0.5", "(2)sin.5" → "(2)0.5".
+        vm.setExpressionFromScan("πsin.5")
+        vm.moveCursorTo(4)
+        tap("⌫")
+        assertExpression("π0.5")
+        vm.setExpressionFromScan("(2)sin.5")
+        vm.moveCursorTo(6)
+        tap("⌫")
+        assertExpression("(2)0.5")
+        // A bare √ (scanned "2√9" = 6): removing it leaves 2 × 9, not 29.
+        vm.setExpressionFromScan("2√9")
+        vm.moveCursorTo(2)
+        tap("⌫")
+        assertExpression("2×9")
+    }
+
+    @Test
+    fun signToggleBeforeABracketNegatesTheBracket() {
+        tap("2", "+", "( )", "3", "( )")
+        vm.moveCursorTo(2) // "2+|(3)"
+        tap("+/−")
+        assertExpression("2+-(3)")
+    }
+
+    @Test
+    fun backspaceDoesntMergeADecimalIntoENotation() {
+        vm.loadHistoryEntry(HistoryEntry("10^5000", "1E+5000"))
+        tap("+", ".", "5")
+        assertExpression("1E+5000+.5")
+        vm.moveCursorTo(8) // after "+"
+        tap("⌫")
+        assertExpression("1E+5000+.5")
+    }
+
+    @Test
+    fun onlyDigitsGoInsideANumberInENotation() {
+        vm.setExpressionFromScan("1.5E3")
+        vm.moveCursorTo(3) // "1.5|E3"
+        tap("π", "e", "sin", "( )", "×", "!", "%", "√")
+        assertExpression("1.5E3")
+        tap("7")
+        assertExpression("1.57E3")
+        // Before or after the number, π still multiplies.
+        vm.moveCursorTo(6)
+        tap("π")
+        assertExpression("1.57E3π")
+        vm.moveCursorTo(0)
+        tap("π")
+        assertExpression("π1.57E3π")
+    }
+
+    @Test
+    fun theENotationGuardOnlyCoversTheNumberItself() {
+        // After a plain "+", before an E-notation number: keys work as usual.
+        vm.setExpressionFromScan("π+1E+5000")
+        vm.moveCursorTo(2)
+        tap("π")
+        assertExpression("π+π1E+5000")
+        // Between the E and its sign: still inside the number.
+        vm.setExpressionFromScan("1E+5000")
+        vm.moveCursorTo(2)
+        tap("×", "π")
+        assertExpression("1E+5000")
+    }
+
+    @Test
+    fun backspaceOnTheZeroThatKeepsAPointReadableLeavesTheCursorAlone() {
+        vm.setExpressionFromScan("π0.5")
+        vm.moveCursorTo(2) // after the 0
+        tap("⌫")
+        assertExpression("π0.5")
+        assertEquals(2, vm.cursorPosition)
+    }
+
+    @Test
+    fun signToggleBetweenARootAndItsBracketNegatesTheRoot() {
+        tap("√", "9")
+        vm.moveCursorTo(1) // "√|(9)"
+        tap("+/−")
+        assertExpression("-√(9)")
+    }
+
+    @Test
+    fun aDigitCantGoBetweenTheEAndItsSign() {
+        vm.loadHistoryEntry(HistoryEntry("10^5000", "1E+5000"))
+        vm.moveCursorTo(2) // "1E|+5000"
+        tap("7")
+        assertExpression("1E+5000")
+        // Other keys allowed there still work (and don't crash).
+        tap("+/−")
+        assertExpression("-1E+5000")
+        tap("AC")
+        assertExpression("")
+    }
+
+    @Test
+    fun aPointCanGoIntoTheMantissaOfENotation() {
+        vm.setExpressionFromScan("15E3")
+        vm.moveCursorTo(1) // "1|5E3"
+        tap(".")
+        assertExpression("1.5E3")
+        tap(".") // a second point is still refused
+        assertExpression("1.5E3")
+        vm.moveCursorTo(5) // after the E's digits: no point in the exponent
+        tap(".")
+        assertExpression("1.5E3")
+    }
+
+    @Test
+    fun aPointBeforeTheEStillLeavesItsSignPartOfTheNumber() {
+        vm.loadHistoryEntry(HistoryEntry("10^5000", "1E+5000"))
+        vm.moveCursorTo(1)
+        tap(".")
+        assertExpression("1.E+5000")
+        vm.moveCursorTo(3) // "1.E|+5000"
+        tap("7", "×")
+        assertExpression("1.E+5000")
+        vm.moveCursorTo(8)
+        tap("+/−")
+        assertExpression("-1.E+5000")
+    }
+
+    @Test
+    fun backspaceOnABracketConstantOrFactorialKeepsTheProduct() {
+        vm.setExpressionFromScan("(2)3")
+        vm.moveCursorTo(3) // after ")"
+        tap("⌫")
+        assertExpression("(2×3")
+        vm.setExpressionFromScan("2π5")
+        vm.moveCursorTo(2) // after π
+        tap("⌫")
+        assertExpression("2×5")
+        vm.setExpressionFromScan("3!5")
+        vm.moveCursorTo(2)
+        tap("⌫")
+        assertExpression("3×5")
+        // Deleting an operator still joins the digits, as typed.
+        vm.setExpressionFromScan("2+3")
+        vm.moveCursorTo(2)
+        tap("⌫")
+        assertExpression("23")
+    }
+
+    @Test
+    fun anENotationNumberKeepsItsMantissaAndADanglingEOnlyTakesDigits() {
+        // ⌫ on the only mantissa digit would leave "E+5000", silently read as 5000.
+        vm.loadHistoryEntry(HistoryEntry("10^5000", "1E+5000"))
+        vm.moveCursorTo(1)
+        tap("⌫")
+        assertExpression("1E+5000")
+        // Deleting from the end still works, and what's left takes only digits.
+        vm.moveCursorTo(7)
+        tap("⌫", "⌫", "⌫", "⌫")
+        assertExpression("1E+")
+        tap("π", "sin", "×")
+        assertExpression("1E+")
+        tap("3")
+        assertExpression("1E+3")
+        tapEquals()
+        assertExpression("1000")
+    }
+
+    @Test
+    fun anENotationMantissaNeedsADigit() {
+        vm.loadHistoryEntry(HistoryEntry("10^5000", "1E+5000"))
+        vm.moveCursorTo(0)
+        tap(".")
+        assertExpression(".1E+5000")
+        vm.moveCursorTo(2) // ".1|E+5000"
+        tap("⌫")
+        assertExpression(".1E+5000")
+    }
+
+    @Test
+    fun equalsOnAnExponentStillBeingTypedIgnoresTheDanglingE() {
+        vm.loadHistoryEntry(HistoryEntry("10^5000", "1E+5000"))
+        vm.moveCursorTo(7)
+        tap("⌫", "⌫", "⌫", "⌫")
+        assertExpression("1E+")
+        assertResult("1")
+        tapEquals()
+        assertExpression("1")
+        // A negative exponent too.
+        vm.loadHistoryEntry(HistoryEntry("10^-5000", "1E-5000"))
+        tap("⌫", "⌫", "⌫", "⌫")
+        assertExpression("1E-")
+        tapEquals()
+        assertExpression("1")
+    }
+
+    @Test
+    fun anUnfinishedExponentInsideTheExpressionIsIgnoredToo() {
+        vm.loadHistoryEntry(HistoryEntry("10^5000", "1E+5000"))
+        tap("×", "2")
+        vm.moveCursorTo(7) // after "5000"
+        tap("⌫", "⌫", "⌫", "⌫")
+        assertExpression("1E+×2")
+        assertResult("2")
+        tapEquals()
+        assertExpression("2")
     }
 }

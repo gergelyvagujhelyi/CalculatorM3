@@ -125,4 +125,182 @@ class ParseStepsTest {
         )!!
         assertEquals("A shirt costs 40 euros. How much do I pay?", solved.problem)
     }
+
+    @Test
+    fun `an answer written with a Unicode minus or separators is offered for Use`() {
+        assertEquals("-5", parse("Problem: 3 − 8\n1. 3 − 8 = −5\nAnswer: −5")!!.usableAnswer)
+        assertEquals("1234567", parse("Problem: 1000000 + 234567\n1. 1000000 + 234567 = 1,234,567\nAnswer: 1,234,567")!!.usableAnswer)
+        assertEquals("1234.5", parse("Problem: 1000 + 234.5\n1. 1000 + 234.5 = 1,234.5\nAnswer: 1,234.5")!!.usableAnswer)
+        assertEquals("0.5", parse("Problem: 1 ÷ 2\n1. 1 ÷ 2 = 0,5\nAnswer: 0,5")!!.usableAnswer)
+        // Still not a number on its own:
+        assertEquals("", parse("Problem: 5/4 as a mixed number\nAnswer: 1 1/4")!!.usableAnswer)
+    }
+
+    @Test
+    fun `a bold answer value keeps no emphasis marks`() {
+        for (raw in listOf(
+            "Problem: 6 × 7\n1. 6 × 7 = 42\nAnswer: **42**",
+            "**Problem:** 6 × 7\n1. 6 × 7 = 42\n**Answer:** **42**",
+            "Problem: 6 × 7\n1. 6 × 7 = 42\n__Answer: 42__",
+            "Problem: 6 × 7\n1. 6 × 7 = 42\n**Answer: 42**",
+        )) {
+            val solved = parse(raw)!!
+            assertEquals(raw, "42", solved.answer)
+            assertEquals(raw, "42", solved.usableAnswer)
+        }
+    }
+
+    @Test
+    fun `balanced bold inside an answer is left for Markdown`() {
+        val two = parse("Problem: 1 ÷ 4\n1. 1 ÷ 4 = 0.25\nAnswer: **1/4** or **0.25**")!!
+        assertEquals("**1/4** or **0.25**", two.answer)
+        assertEquals("0.25", two.usableAnswer)
+        val period = parse("Problem: 6 × 7\n1. 6 × 7 = 42\nAnswer: **42**.")!!
+        assertEquals("**42**.", period.answer)
+        assertEquals("42", period.usableAnswer)
+    }
+
+    @Test
+    fun `only bold marks at the ends of an answer are removed`() {
+        val p = "Problem: 6 × 7\n1. 6 × 7 = 42\n"
+        assertEquals("42", parse(p + "**Answer: 42 **")!!.answer)
+        assertEquals("2**10", parse("Problem: 2 to the 10th\n**Answer: 2**10**")!!.answer)
+        assertEquals("(x+1)** 2", parse("Problem: square it\nAnswer: (x+1)** 2")!!.answer)
+        assertEquals("42", parse(p + "Answer: 42**")!!.answer)
+    }
+
+    @Test
+    fun `a power written with two stars is neither changed nor offered as a number`() {
+        val solved = parse("Problem: 2 to the 10th\nAnswer: 2**10")!!
+        assertEquals("2**10", solved.answer)
+        assertEquals("", solved.usableAnswer)
+        assertEquals("5 ** 2", parse("Problem: 5 squared\nAnswer: 5 ** 2")!!.answer)
+    }
+
+    @Test
+    fun `a single comma group could be a decimal comma, so it isn't offered for Use`() {
+        // 1,500 is 1500 in English but 1.5 with a decimal comma; Use mustn't guess.
+        val solved = parse("Problem: 3 ÷ 2\n1. 3 ÷ 2 = 1,500\nAnswer: 1,500")!!
+        assertEquals("1,500", solved.answer)
+        assertEquals("", solved.usableAnswer)
+        assertEquals("", parse("Problem: 1000 + 234\nAnswer: **1,234**")!!.usableAnswer)
+    }
+
+    @Test
+    fun `European separators and a dash-signed comma group aren't offered for Use`() {
+        // 1.234,567 is 1234.567 in Europe; read as English it would become 1.234567.
+        assertEquals("", parse("Problem: 1000 + 234.567\n1. 1000 + 234,567 = 1.234,567\nAnswer: 1.234,567")!!.usableAnswer)
+        // –1,500 (en dash) may be −1.5 as much as −1500.
+        assertEquals("", parse("Problem: 3 ÷ 2, negated\nAnswer: –1,500")!!.usableAnswer)
+    }
+
+    @Test
+    fun `the closer of a bold label is removed even with text after it`() {
+        val p = "Problem: 6 × 7\n1. 6 × 7 = 42\n"
+        val period = parse(p + "**Answer: 42**.")!!
+        assertEquals("42.", period.answer)
+        assertEquals("42", period.usableAnswer)
+        assertEquals("42 (exact)", parse(p + "**Answer: 42** (exact)")!!.answer)
+        assertEquals("2**10.", parse("Problem: 2 to the 10th\n**Answer: 2**10**.")!!.answer)
+        val boldItalic = parse(p + "***Answer: 42***")!!
+        assertEquals("42", boldItalic.answer)
+        assertEquals("42", boldItalic.usableAnswer)
+    }
+
+    @Test
+    fun `an unclosed bold label doesn't eat a power, and a comma group before × 10^n isn't offered`() {
+        val power = parse("Problem: 2 to the 10th\n**Answer: 2**10")!!
+        assertEquals("2**10", power.answer)
+        assertEquals("", power.usableAnswer)
+        // 1,500 × 10^3 is 1,500,000 in English but 1500 with a decimal comma.
+        assertEquals("", parse("Problem: big\nAnswer: 1,500 × 10^3")!!.usableAnswer)
+        assertEquals("1234567", parse("Problem: 1000000 + 234567\n1. 1000000 + 234567 = 1,234,567\nAnswer: 1,234,567")!!.usableAnswer)
+    }
+
+    @Test
+    fun `a bold label's closer is the first mark that ends a word`() {
+        val solved = parse("Problem: 1 ÷ 4\n1. 1 ÷ 4 = 0.25\n**Answer: 1/4** or **0.25**")!!
+        assertEquals("1/4 or **0.25**", solved.answer)
+        assertEquals("0.25", solved.usableAnswer)
+    }
+
+    @Test
+    fun `a lowercase exponent is offered with a capital E, which the calculator reads as one`() {
+        assertEquals("1.5E3", parse("Problem: 1500 in scientific notation\nAnswer: 1.5e3")!!.usableAnswer)
+        assertEquals("1.5E3", SolverPrompts.extractAnswer("1.5e3"))
+    }
+
+    @Test
+    fun `a bold-italic label followed by text leaves no stray mark`() {
+        val p = "Problem: 6 × 7\n1. 6 × 7 = 42\n"
+        val solved = parse(p + "***Answer: 42***.")!!
+        assertEquals("42.", solved.answer)
+        assertEquals("42", solved.usableAnswer)
+        assertEquals("42 (exact)", parse(p + "***Answer: 42*** (exact)")!!.answer)
+    }
+
+    @Test
+    fun `an italic answer value keeps no emphasis marks`() {
+        for (raw in listOf(
+            "Problem: 6 × 7\n1. 6 × 7 = 42\nAnswer: *42*",
+            "Problem: 6 × 7\n1. 6 × 7 = 42\nAnswer: _42_",
+            "Problem: 6 × 7\n1. 6 × 7 = 42\n**Answer:** *42*",
+        )) {
+            val solved = parse(raw)!!
+            assertEquals(raw, "42", solved.answer)
+            assertEquals(raw, "42", solved.usableAnswer)
+        }
+        // A mark inside isn't italics around the value.
+        assertEquals("*2*3*", parse("Problem: p\n1. x\nAnswer: *2*3*")!!.answer)
+    }
+
+    @Test
+    fun `a bulleted answer label isn't read as italics`() {
+        val solved = parse("Problem: 6 × 7\n1. 6 × 7 = 42\n* Answer: **42**.")!!
+        assertEquals("**42**.", solved.answer)
+        assertEquals("42", solved.usableAnswer)
+    }
+
+    @Test
+    fun `an exponent with a Unicode minus also gets a capital E`() {
+        assertEquals("1.5E-3", SolverPrompts.extractAnswer("1.5E−3"))
+        assertEquals("1.5E-3", SolverPrompts.extractAnswer("1.5E–3"))
+        assertEquals("1.5E-3", SolverPrompts.extractAnswer("1.5e-3"))
+    }
+
+    @Test
+    fun `a lowercase e before a Unicode minus may be Euler's e, so it isn't offered`() {
+        // "2e−1" is 2e − 1 ≈ 4.44 as much as 2 × 10⁻¹: Use mustn't guess.
+        assertEquals("", SolverPrompts.extractAnswer("2e−1"))
+        assertEquals("", SolverPrompts.extractAnswer("1.5e–3"))
+        assertEquals("", parse("Problem: twice e minus one\n1. 2e − 1 ≈ 4.44\nAnswer: 2e−1")!!.usableAnswer)
+    }
+
+    @Test
+    fun `a bold label's closer may be followed by any punctuation, but not by an exponent`() {
+        val p = "Problem: 6 × 7\n1. 6 × 7 = 42\n"
+        assertEquals("42—done", parse(p + "**Answer: 42**—done")!!.answer)
+        assertEquals("42\"", parse(p + "**Answer: 42**\"")!!.answer)
+        assertEquals("2**-1", parse("Problem: a half\n**Answer: 2**-1")!!.answer)
+        assertEquals("2**(3)", parse("Problem: eight\n**Answer: 2**(3)")!!.answer)
+    }
+
+    @Test
+    fun `an exponent with a Unicode minus is offered for Use`() {
+        assertEquals("1.5E-3", parse("Problem: small\nAnswer: 1.5E−3")!!.usableAnswer)
+    }
+
+    @Test
+    fun `a bold closer before a bracketed word and an italic label around a subscript`() {
+        assertEquals("42(exact)", parse("Problem: 6 × 7\n1. 6 × 7 = 42\n**Answer: 42**(exact)")!!.answer)
+        assertEquals("x_{1} = 5", parse("Problem: p\n_Answer: x_{1} = 5_")!!.answer)
+    }
+
+    @Test
+    fun `dash-bulleted problem and answer lines are read`() {
+        val solved = parse("- **Problem:** 6 × 7\n1. 6 × 7 = 42\n- **Answer:** 42")!!
+        assertEquals("6 × 7", solved.problem)
+        assertEquals("42", solved.answer)
+        assertEquals("42", solved.usableAnswer)
+    }
 }
