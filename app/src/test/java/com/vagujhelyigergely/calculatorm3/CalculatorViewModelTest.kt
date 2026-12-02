@@ -3712,4 +3712,16 @@ class CalculatorViewModelTest {
         tapEquals()
         assertExpression("1")
     }
+
+    @Test
+    fun anUnfinishedExponentInsideTheExpressionIsIgnoredToo() {
+        vm.loadHistoryEntry(HistoryEntry("10^5000", "1E+5000"))
+        tap("×", "2")
+        vm.moveCursorTo(7) // after "5000"
+        tap("⌫", "⌫", "⌫", "⌫")
+        assertExpression("1E+×2")
+        assertResult("2")
+        tapEquals()
+        assertExpression("2")
+    }
 }

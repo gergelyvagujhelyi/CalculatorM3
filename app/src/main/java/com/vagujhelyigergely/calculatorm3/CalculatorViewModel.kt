@@ -369,6 +369,9 @@ class CalculatorViewModel(
         /** Integer exponents handled exactly by BigDecimal.pow (its documented limit). */
         private const val MAX_EXACT_POW_EXPONENT = 999_999_999
 
+        /** An E after a number's digits with no exponent digits after it (and its sign, if any). */
+        private val unfinishedExponent = Regex("(?<=[\\d.])E(?![+-]?\\d)[+-]?")
+
         /** Keys that still work inside a number in E notation (see [insideENotation]). */
         private val E_NOTATION_SAFE_LABELS = setOf("0", "1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "⌫", "=", "AC", "+/−")
 
@@ -1007,14 +1010,12 @@ class CalculatorViewModel(
 
     /** Drop operators that lack an operand at either end, exactly as "=" does before evaluating. */
     private fun stripDanglingOperators(expr: String): String {
-        var stripped = expr.trimStart('+', '×', '÷', '^')
+        // An exponent still being typed, anywhere ("1E+", "1E+×2", "(1E)"): the number without it.
+        var stripped = expr.replace(unfinishedExponent, "").trimStart('+', '×', '÷', '^')
         // So do brackets and roots opened but not typed into yet ("9 + (", "9 + √()"), with
         // the operator before them.
         while (true) {
             var shorter = stripped.trimEnd('+', '−', '×', '÷', '^', '(').removeSuffix("()")
-            // An exponent still being typed ("1E+", "1E-", "1E"): the number without it.
-            if (shorter.endsWith('-') && isExponentSign(shorter, shorter.lastIndex)) shorter = shorter.dropLast(1)
-            if (shorter.endsWith('E') && hasMantissaBefore(shorter, shorter.lastIndex)) shorter = shorter.dropLast(1)
             for (name in FUNCTION_NAMES) shorter = shorter.removeSuffix("$name()").removeSuffix(name)
             if (shorter == stripped) return stripped
             stripped = shorter
