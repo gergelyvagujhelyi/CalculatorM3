@@ -206,4 +206,14 @@ class ParseStepsTest {
         assertEquals("42", boldItalic.answer)
         assertEquals("42", boldItalic.usableAnswer)
     }
+
+    @Test
+    fun `an unclosed bold label doesn't eat a power, and a comma group before × 10^n isn't offered`() {
+        val power = parse("Problem: 2 to the 10th\n**Answer: 2**10")!!
+        assertEquals("2**10", power.answer)
+        assertEquals("", power.usableAnswer)
+        // 1,500 × 10^3 is 1,500,000 in English but 1500 with a decimal comma.
+        assertEquals("", parse("Problem: big\nAnswer: 1,500 × 10^3")!!.usableAnswer)
+        assertEquals("1234567", parse("Problem: 1000000 + 234567\n1. 1000000 + 234567 = 1,234,567\nAnswer: 1,234,567")!!.usableAnswer)
+    }
 }

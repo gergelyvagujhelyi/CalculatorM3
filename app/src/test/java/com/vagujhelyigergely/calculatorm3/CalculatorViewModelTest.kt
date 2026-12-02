@@ -3313,4 +3313,44 @@ class CalculatorViewModelTest {
         tap("⌫")
         assertExpression("2+9")
     }
+
+    @Test
+    fun removingAFunctionKeepsItsBracketsWhenDroppingThemWouldChangeTheMaths() {
+        // A number after the ")": "sin(30)5" mustn't become 305.
+        tap("sin", "3", "0", "( )", "5")
+        assertExpression("sin(30)5")
+        vm.moveCursorTo(3)
+        tap("⌫")
+        assertExpression("(30)5")
+        // A sign inside: "2sin(-30)" mustn't become 2-30.
+        tap("AC", "sin", "3", "0", "+/−")
+        assertExpression("sin(-30)")
+        vm.moveCursorTo(0)
+        tap("2")
+        vm.moveCursorTo(4)
+        tap("⌫")
+        assertExpression("2(-30)")
+        // An operator inside: "2×√(3+4)" mustn't become 2×3+4.
+        tap("AC", "2", "×", "√", "3", "( )")
+        vm.moveCursorTo(5)
+        tap("+", "4")
+        assertExpression("2×√(3+4)")
+        vm.moveCursorTo(4) // right after "√("
+        tap("⌫")
+        assertExpression("2×(3+4)")
+        assertEquals(3, vm.cursorPosition)
+        // The whole expression in a root still unwraps.
+        tap("AC", "4", "+", "5", "√", "⌫")
+        assertExpression("4+5")
+    }
+
+    @Test
+    fun signToggleAfterAPowerNegatesTheWholePower() {
+        tap("2", "^", "( )", "3", "( )")
+        assertExpression("2^(3)")
+        tap("+/−")
+        assertExpression("-2^(3)")
+        tapEquals()
+        assertExpression("-8")
+    }
 }

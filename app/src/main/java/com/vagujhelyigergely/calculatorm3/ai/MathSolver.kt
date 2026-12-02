@@ -206,9 +206,9 @@ object SolverPrompts {
             val odd = answer.split(mark).size % 2 == 0
             answer = when {
                 // The label opened bold ("**Answer: 42**", "**Answer: 42**."): its closer is the
-                // answer's last mark.
-                label.split(mark).size % 2 == 0 && mark in answer -> {
-                    val at = answer.lastIndexOf(mark)
+                // answer's last mark, if that ends a word (not a power: "**Answer: 2**10").
+                label.split(mark).size % 2 == 0 && labelCloser(mark).find(answer) != null -> {
+                    val at = labelCloser(mark).findAll(answer).last().range.first
                     answer.removeRange(at, at + mark.length).trim()
                 }
                 // Bold around the whole value ("Answer: **42**").
@@ -233,6 +233,9 @@ object SolverPrompts {
         val steps = stepLines.joinToString("\n").trim()
         return SolvedSteps(problem, steps, answer, usableAnswer(stepLines, answer))
     }
+
+    /** A bold closer: glued to the word before it, then the end, a space or punctuation. */
+    private fun labelCloser(mark: String) = Regex("(?<=\\S)" + Regex.escape(mark) + "(?=\$|[\\s.,;:!?)])")
 
     private val answerWrappers = Regex("\\\\boxed\\{([^{}]*)\\}")
     private val answerDelimiters = Regex("\\\\[()\\[\\]]|\\$")
@@ -259,11 +262,12 @@ object SolverPrompts {
         // single comma group ("1,500") may be a decimal comma (1.5), and a point before a comma
         // ("1.234,5") is the European style, so neither is offered.
         isPlainNumber(text) && "**" !in text.removeSurrounding("**") &&
-            !singleCommaGroup.matches(text.removeSurrounding("**")) && !pointBeforeComma.containsMatchIn(text) &&
+            !singleCommaGroup.containsMatchIn(text) && !pointBeforeComma.containsMatchIn(text) &&
             extractAnswer(text) == normalizeNumbers(text)
 
-    // Any sign normalizeNumbers reads as a minus: '-', U+2212, hyphens, en and em dashes.
-    private val singleCommaGroup = Regex("[-−‐‑﹣－–—]?[1-9]\\d{0,2},\\d{3}")
+    // Any sign normalizeNumbers reads as a minus: '-', U+2212, hyphens, en and em dashes. Found
+    // anywhere, so "1,500 × 10^3" counts too.
+    private val singleCommaGroup = Regex("(?<![\\d,.])[-−‐‑﹣－–—]?[1-9]\\d{0,2},\\d{3}(?![\\d,.])")
     private val pointBeforeComma = Regex("\\.\\d*,")
 
     /**
