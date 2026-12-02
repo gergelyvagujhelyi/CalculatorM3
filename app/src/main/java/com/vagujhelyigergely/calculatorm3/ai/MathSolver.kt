@@ -178,8 +178,9 @@ object SolverPrompts {
     // A label with optional Markdown emphasis or heading marks around it ("**Answer:**",
     // "## Problem:"). Only the label's own decoration is removed: a '*' in the maths after it
     // ("5*4+3") must stay.
-    private val problemLabel = Regex("^[#*_\\s]*problem[*_]*\\s*:[*_]*\\s*", RegexOption.IGNORE_CASE)
-    private val answerLabel = Regex("^[#*_\\s]*(final\\s+)?answer[*_]*\\s*:[*_]*\\s*", RegexOption.IGNORE_CASE)
+    // A list bullet may come first: "- **Answer:** 42" ("*" bullets are covered by [#*_\\s]).
+    private val problemLabel = Regex("^\\s*(?:[-•]\\s+)?[#*_\\s]*problem[*_]*\\s*:[*_]*\\s*", RegexOption.IGNORE_CASE)
+    private val answerLabel = Regex("^\\s*(?:[-•]\\s+)?[#*_\\s]*(final\\s+)?answer[*_]*\\s*:[*_]*\\s*", RegexOption.IGNORE_CASE)
     // The model sometimes restates the picture prompt itself: "Solve the handwritten math problem 7+5".
     private val promptEcho = Regex(
         "^solve the (handwritten )?math problem( in this image)?\\s*[:.]?\\s*", RegexOption.IGNORE_CASE
@@ -257,7 +258,7 @@ object SolverPrompts {
         if (opened % 2 == 1 && text.getOrNull(match.range.last + 1) == '(') match.value else "^"
     }
 
-    private val listBullet = Regex("^\\s*[*_-]\\s+")
+    private val listBullet = Regex("^\\s*[*_•-]\\s+")
 
     /**
      * A bold closer: glued to the word before it, then the end or anything but a word, another

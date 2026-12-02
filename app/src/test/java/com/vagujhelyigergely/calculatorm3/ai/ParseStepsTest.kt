@@ -271,4 +271,12 @@ class ParseStepsTest {
         assertEquals("42(exact)", parse("Problem: 6 × 7\n1. 6 × 7 = 42\n**Answer: 42**(exact)")!!.answer)
         assertEquals("x_{1} = 5", parse("Problem: p\n_Answer: x_{1} = 5_")!!.answer)
     }
+
+    @Test
+    fun `dash-bulleted problem and answer lines are read`() {
+        val solved = parse("- **Problem:** 6 × 7\n1. 6 × 7 = 42\n- **Answer:** 42")!!
+        assertEquals("6 × 7", solved.problem)
+        assertEquals("42", solved.answer)
+        assertEquals("42", solved.usableAnswer)
+    }
 }

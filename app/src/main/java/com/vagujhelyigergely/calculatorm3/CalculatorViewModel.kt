@@ -461,10 +461,16 @@ class CalculatorViewModel(
         return true
     }
 
-    /** Two points ("2.5.5"), or a point after the E of E notation ("1E+5000.5"). */
+    /**
+     * Two points ("2.5.5"), a point after the E of E notation ("1E+5000.5"), or an E with no
+     * number before it ("E+5000", which the tokenizer would skip and read as 5000). An E still
+     * waiting for its exponent ("1E+", while deleting) is fine.
+     */
     private fun isUnreadableNumber(operand: String): Boolean {
         val e = operand.indexOf('E')
-        return operand.count { it == '.' } > 1 || (e >= 0 && operand.indexOf('.', e) >= 0)
+        val mantissaEnd = operand.getOrNull(e - 1)
+        return operand.count { it == '.' } > 1 ||
+            (e >= 0 && (operand.indexOf('.', e) >= 0 || mantissaEnd == null || !(mantissaEnd.isDigit() || mantissaEnd == '.')))
     }
 
     /**
@@ -474,6 +480,10 @@ class CalculatorViewModel(
      */
     private fun insideENotation(): Boolean {
         val before = expression.getOrNull(cursorPosition - 1) ?: return false
+        // Right after an E or its sign ("1E|", "1E+|"), only the exponent's digits can follow.
+        val mantissaEnd = expression.getOrNull(cursorPosition - 2)
+        if (before == 'E' && mantissaEnd != null && (mantissaEnd.isDigit() || mantissaEnd == '.')) return true
+        if (isExponentSign(cursorPosition - 1)) return true
         val after = expression.getOrNull(cursorPosition) ?: return false
         // The exponent's own sign ("1E|+5000", "1E+|5000") is part of the number; any other
         // operator, bracket or constant beside the cursor means it's outside the number.

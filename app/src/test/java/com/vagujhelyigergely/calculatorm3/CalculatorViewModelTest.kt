@@ -3665,4 +3665,23 @@ class CalculatorViewModelTest {
         tap("⌫")
         assertExpression("23")
     }
+
+    @Test
+    fun anENotationNumberKeepsItsMantissaAndADanglingEOnlyTakesDigits() {
+        // ⌫ on the only mantissa digit would leave "E+5000", silently read as 5000.
+        vm.loadHistoryEntry(HistoryEntry("10^5000", "1E+5000"))
+        vm.moveCursorTo(1)
+        tap("⌫")
+        assertExpression("1E+5000")
+        // Deleting from the end still works, and what's left takes only digits.
+        vm.moveCursorTo(7)
+        tap("⌫", "⌫", "⌫", "⌫")
+        assertExpression("1E+")
+        tap("π", "sin", "×")
+        assertExpression("1E+")
+        tap("3")
+        assertExpression("1E+3")
+        tapEquals()
+        assertExpression("1000")
+    }
 }
