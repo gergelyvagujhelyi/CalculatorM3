@@ -1377,6 +1377,25 @@ class CalculatorViewModelTest {
     }
 
     @Test
+    fun aSignAfterADanglingEBeforeAConstantOrBracketStaysAnOperator() {
+        // "1E−π" (left by deleting "+5000" from "1E+5000−π") is 1 − π, not the product 1π.
+        vm.loadHistoryEntry(HistoryEntry("10^5000", "1E+5000"))
+        tap("−", "π")
+        vm.moveCursorTo(7)
+        repeat(5) { tap("⌫") }
+        assertExpression("1E−π")
+        tapEquals()
+        assertExpression("-2.14159265358979323846264338328")
+        vm.setExpressionFromScan("1E+(3)")
+        tapEquals()
+        assertExpression("4")
+        // A sign with nothing to apply to still goes with the E.
+        vm.setExpressionFromScan("1E+×2")
+        tapEquals()
+        assertExpression("2")
+    }
+
+    @Test
     fun removingAFunctionBeforeALonePointKeepsTheCursorBeforeItsZero() {
         // "π√(.5)" → ⌫ after "√(" gives "π0.5": typing goes before the 0, as for "π5.5" → "π0.5".
         tap("√", ".", "5")

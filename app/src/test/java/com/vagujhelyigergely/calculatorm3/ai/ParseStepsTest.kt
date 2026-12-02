@@ -263,8 +263,17 @@ class ParseStepsTest {
 
     @Test
     fun `an exponent with a Unicode minus also gets a capital E`() {
-        assertEquals("1.5E-3", SolverPrompts.extractAnswer("1.5e−3"))
-        assertEquals("1.5E-3", SolverPrompts.extractAnswer("1.5e–3"))
+        assertEquals("1.5E-3", SolverPrompts.extractAnswer("1.5E−3"))
+        assertEquals("1.5E-3", SolverPrompts.extractAnswer("1.5E–3"))
+        assertEquals("1.5E-3", SolverPrompts.extractAnswer("1.5e-3"))
+    }
+
+    @Test
+    fun `a lowercase e before a Unicode minus may be Euler's e, so it isn't offered`() {
+        // "2e−1" is 2e − 1 ≈ 4.44 as much as 2 × 10⁻¹: Use mustn't guess.
+        assertEquals("", SolverPrompts.extractAnswer("2e−1"))
+        assertEquals("", SolverPrompts.extractAnswer("1.5e–3"))
+        assertEquals("", parse("Problem: twice e minus one\n1. 2e − 1 ≈ 4.44\nAnswer: 2e−1")!!.usableAnswer)
     }
 
     @Test
@@ -278,7 +287,7 @@ class ParseStepsTest {
 
     @Test
     fun `an exponent with a Unicode minus is offered for Use`() {
-        assertEquals("1.5E-3", parse("Problem: small\nAnswer: 1.5e−3")!!.usableAnswer)
+        assertEquals("1.5E-3", parse("Problem: small\nAnswer: 1.5E−3")!!.usableAnswer)
     }
 
     @Test

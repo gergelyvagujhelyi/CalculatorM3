@@ -373,8 +373,11 @@ class CalculatorViewModel(
         private const val MAX_EXACT_POW_EXPONENT = 999_999_999
 
         /** An E after a number's digits with no exponent digits after it (and its sign, if any). */
-        // The keypad's "−" counts as the sign too: "1E−2" is 0.01, as the tokenizer reads it.
-        private val unfinishedExponent = Regex("(?<=[\\d.])E(?![+\\-−]?\\d)[+\\-−]?")
+        // The keypad's "−" counts as the sign too: "1E−2" is 0.01, as the tokenizer reads it. A
+        // sign goes with the E only when nothing it could apply to follows ("1E+", "1E+×2");
+        // before π, e, a bracket or a function it's an operator ("1E−π" is 1 − π, not 1π).
+        private val unfinishedExponent =
+            Regex("(?<=[\\d.])E(?:[+\\-−](?=\$|[+\\-−×÷^)])|(?![+\\-−]?\\d))")
 
         /** Keys that still work inside a number in E notation (see [insideENotation]). */
         private val E_NOTATION_SAFE_LABELS = setOf("0", "1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "⌫", "=", "AC", "+/−")

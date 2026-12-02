@@ -24,7 +24,8 @@ class AnswerParsingDeviceTest {
 
     @Test
     fun exponentsAndPowers() {
-        assertEquals("1.5E-3", SolverPrompts.extractAnswer("x = 1.5e−3"))
+        assertEquals("1.5E-3", SolverPrompts.extractAnswer("x = 1.5E−3"))
+        assertEquals("", SolverPrompts.extractAnswer("x = 2e−1"))
         assertEquals("", SolverPrompts.extractAnswer("2**10"))
     }
 

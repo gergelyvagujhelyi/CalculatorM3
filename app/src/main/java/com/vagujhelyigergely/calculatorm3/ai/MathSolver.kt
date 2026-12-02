@@ -273,6 +273,8 @@ object SolverPrompts {
     private val answerWrappers = Regex("\\\\boxed\\{([^{}]*)\\}")
     private val answerDelimiters = Regex("\\\\[()\\[\\]]|\\$")
 
+    private val eulerOrExponent = Regex("\\de[−‐‑﹣－–—]\\d")
+
     private val alternatives = Regex("\\s+or\\s+", RegexOption.IGNORE_CASE)
     // Any minus normalizeNumbers reads may sign the exponent ("1.5e−3").
     private val exponentE = Regex("(?<=\\d)[eE](?=[+\\-−‐‑﹣－–—]?\\d)")
@@ -356,6 +358,10 @@ object SolverPrompts {
      * [agreesWithWorking]): a final line of `25` after `1 ÷ 4 = 0.25` is rejected.
      */
     fun extractAnswer(raw: String): String {
+        // A lowercase e before a Unicode minus or dash ("2e−1") may be Euler's e (2e − 1 ≈ 4.44)
+        // as much as an exponent (0.2): Use mustn't guess. "2e-1" and "2E−1" are exponents.
+        val rawAnswerLine = raw.lines().lastOrNull { line -> line.any { it.isDigit() } }.orEmpty()
+        if (eulerOrExponent.containsMatchIn(rawAnswerLine)) return ""
         val normalized = normalizeNumbers(raw)
 
         // The answer line is the last line with a digit, so a trailing sign-off ("Hope this
