@@ -240,10 +240,15 @@ object SolverPrompts {
         return SolvedSteps(problem, steps, answer, usableAnswer(stepLines, answer))
     }
 
+    // Spaces and tabs only: a line ending in a number followed by a "**42**" line isn't a power.
+    private val starPower = Regex("(?<=[\\d)])[ \\t]*\\*\\*[ \\t]*(?=[\\d(])")
     private val listBullet = Regex("^\\s*[*_-]\\s+")
 
-    /** A bold closer: glued to the word before it, then the end, a space or punctuation. */
-    private fun labelCloser(mark: String) = Regex("(?<=\\S)" + Regex.escape(mark) + "(?=\$|[\\s.,;:!?)])")
+    /**
+     * A bold closer: glued to the word before it, then the end or anything but a word, another
+     * mark or what would make it a power ("2**10", "2**(3)", "2**-1").
+     */
+    private fun labelCloser(mark: String) = Regex("(?<=\\S)" + Regex.escape(mark) + "(?=\$|[^\\w*_(+\\-−])")
 
     private val answerWrappers = Regex("\\\\boxed\\{([^{}]*)\\}")
     private val answerDelimiters = Regex("\\\\[()\\[\\]]|\\$")
@@ -357,6 +362,9 @@ object SolverPrompts {
 
     /** Minus signs, wrappers, `a × 10^b` and separators rewritten the way [extractAnswer] reads numbers. */
     private fun normalizeNumbers(raw: String): String = raw
+        // A "**" between two operands is a power ("2**10"), not bold to strip: 2^10 then isn't
+        // a standalone number, instead of becoming 210.
+        .replace(starPower, "^")
         .replace(minusVariants, "-")
         .replace(dashAsSign, "-")
         // After the minus signs, so "1.5e−3" is caught too: the calculator reads only a capital E

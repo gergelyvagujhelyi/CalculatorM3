@@ -3433,4 +3433,33 @@ class CalculatorViewModelTest {
         assertExpression("2.5+.5")
         assertEquals(4, vm.cursorPosition)
     }
+
+    @Test
+    fun backspaceOnlyRefusesAMergeThatAddsASecondPoint() {
+        // π, e and % separate numbers: "1.5×π2.5" → "1.5π2.5" is fine.
+        tap("1", ".", "5", "×", "π", "2", ".", "5")
+        vm.moveCursorTo(4) // after "×"
+        tap("⌫")
+        assertExpression("1.5π2.5")
+        // Input that already has two points (from a scan) can still be deleted.
+        vm.setExpressionFromScan("1.2.3")
+        tap("⌫")
+        assertExpression("1.2.")
+        tap("⌫", "⌫")
+        assertExpression("1.")
+    }
+
+    @Test
+    fun signToggleKeepsAScannedSubtractionASubtraction() {
+        // In "(2)-5" the "-" subtracts; +/− mustn't delete it and multiply instead.
+        vm.setExpressionFromScan("(2)-5")
+        tap("+/−") // cursor at the end: negates the 5
+        assertExpression("(2)--5")
+        tapEquals()
+        assertExpression("7")
+        vm.setExpressionFromScan("(2)-5")
+        vm.moveCursorTo(3) // right after ")": negates the product (2)
+        tap("+/−")
+        assertExpression("-(2)-5")
+    }
 }

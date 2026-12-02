@@ -243,8 +243,11 @@ class CalculatorViewModel(
         private const val MAX_HISTORY_SIZE = 100
         private const val MAX_EXPRESSION_LENGTH = 200
         private const val MAX_PAREN_DEPTH = 20
-        /** Characters around a number: operators, brackets, √ and ! (see [operandAround]). */
-        private val OPERAND_BOUNDARIES = setOf('+', '-', '×', '÷', '−', '^', '(', ')', '√', '!')
+        /**
+         * Characters around a number (see [operandAround]): operators, brackets, √, !, and π, e
+         * and %, which multiply by what follows ("1.5π2.5" is two numbers).
+         */
+        private val OPERAND_BOUNDARIES = setOf('+', '-', '×', '÷', '−', '^', '(', ')', '√', '!', 'π', 'e', '%')
 
         /** Characters that end a number: a decimal point can't follow them. */
         private val NUMBER_ENDING_CHARS = setOf('π', 'e', '%', '!', ')')
@@ -436,10 +439,12 @@ class CalculatorViewModel(
      * After a deletion, a point may be glued to π, e, a bracket or a function, which can't be
      * evaluated. Keep the value instead: "2.π" (from "2.5π") drops the point, as 2. is 2, and
      * "π.5" (from "π5.5") becomes "π0.5". False when the deletion can't be kept: it merged two
-     * decimals into one number with two points, or the "0" doesn't fit the length limit.
+     * decimals into one number with a second point (more than the [pointsBefore] the number at the
+     * cursor had; text from a scan may already have two), or the "0" doesn't fit the length limit.
      */
-    private fun unglueDecimalPoint(): Boolean {
-        if (operandAround(cursorPosition).count { it == '.' } > 1) return false
+    private fun unglueDecimalPoint(pointsBefore: Int): Boolean {
+        val points = operandAround(cursorPosition).count { it == '.' }
+        if (points > 1 && points > pointsBefore) return false
         val before = expression.getOrNull(cursorPosition - 1)
         val after = expression.getOrNull(cursorPosition)
         if (before == '.' && (after == 'π' || after == 'e' || after == '(' ||
@@ -559,9 +564,10 @@ class CalculatorViewModel(
                         else -> {
                             val previous = expression
                             val previousCursor = cursorPosition
+                            val pointsBefore = operandAround(cursorPosition - 1).count { it == '.' }
                             deleteAtCursor()
                             // Refused when it would merge two decimals ("2.5+.5" → "2.5.5").
-                            if (!unglueDecimalPoint()) {
+                            if (!unglueDecimalPoint(pointsBefore)) {
                                 expression = previous
                                 cursorPosition = previousCursor
                             }
@@ -603,7 +609,7 @@ class CalculatorViewModel(
                 val boundaryChars = setOf('+', '−', '×', '÷', '^', '(', ')', '√', '!')
                 val operandStart = (cursorPosition - 1 downTo 0)
                     // The sign of an exponent ("1E+5000" from history) is part of the number.
-                    .firstOrNull { expression[it] in boundaryChars &&
+                    .firstOrNull { (expression[it] in boundaryChars || isSubtractionAfterProduct(it)) &&
                         !(expression.getOrNull(it - 1) == 'E' && expression.getOrNull(it - 2)?.isDigit() == true) }
                     ?.plus(1) ?: 0
 
@@ -611,7 +617,7 @@ class CalculatorViewModel(
                 val effectiveStart = when {
                     // Right after ")" or "!", what follows is multiplied ("(2)5", "3!e", "(2)sin(30)"):
                     // a "-" there would read as a subtraction, so negate the whole product instead.
-                    operandStart > 0 && expression[operandStart - 1] in ")!" && ch != '-' ->
+                    operandStart > 0 && expression[operandStart - 1] in ")!" ->
                         productStart(expression, operandStart - 1)
                     // If cursor is right at a boundary, check if there's an operand ahead
                     operandStart >= cursorPosition && operandStart > 0 -> {
@@ -834,6 +840,13 @@ class CalculatorViewModel(
         val gluedRight = close != null && numeric(expression.getOrNull(close + 1)) && numeric(content.last())
         return !gluedLeft && !gluedRight
     }
+
+    /**
+     * An ASCII "-" right after ")" or "!" ("(2)-5", typed or scanned) subtracts: +/− never puts
+     * a sign there, it negates the product instead.
+     */
+    private fun isSubtractionAfterProduct(i: Int) =
+        expression[i] == '-' && i > 0 && (expression[i - 1] == ')' || expression[i - 1] == '!')
 
     /** A decimal point right before or after the cursor. */
     private fun touchesDecimalPoint() =

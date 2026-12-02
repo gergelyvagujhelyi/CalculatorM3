@@ -352,4 +352,12 @@ class SolverPromptsTest {
         assertEquals("0.25", SolverPrompts.extractAnswer("1 ÷ 4 = \\frac{1}{4}\n0.25"))
         assertEquals("42", SolverPrompts.extractAnswer("I read 6 × 7.\n42"))
     }
+
+    @Test
+    fun `a power written with two stars isn't read as one number`() {
+        // "2**10" is 1024, not 210; it's left to the user rather than guessed.
+        assertEquals("", SolverPrompts.extractAnswer("2**10"))
+        assertEquals("", SolverPrompts.extractAnswer("5 ** 2"))
+        assertEquals("42", SolverPrompts.extractAnswer("**42**"))
+    }
 }

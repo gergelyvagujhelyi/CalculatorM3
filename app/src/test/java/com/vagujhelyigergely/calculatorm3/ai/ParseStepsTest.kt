@@ -251,4 +251,13 @@ class ParseStepsTest {
         assertEquals("1.5E-3", SolverPrompts.extractAnswer("1.5e−3"))
         assertEquals("1.5E-3", SolverPrompts.extractAnswer("1.5e–3"))
     }
+
+    @Test
+    fun `a bold label's closer may be followed by any punctuation, but not by an exponent`() {
+        val p = "Problem: 6 × 7\n1. 6 × 7 = 42\n"
+        assertEquals("42—done", parse(p + "**Answer: 42**—done")!!.answer)
+        assertEquals("42\"", parse(p + "**Answer: 42**\"")!!.answer)
+        assertEquals("2**-1", parse("Problem: a half\n**Answer: 2**-1")!!.answer)
+        assertEquals("2**(3)", parse("Problem: eight\n**Answer: 2**(3)")!!.answer)
+    }
 }
