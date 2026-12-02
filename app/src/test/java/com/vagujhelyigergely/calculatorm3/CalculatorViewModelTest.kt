@@ -3538,4 +3538,39 @@ class CalculatorViewModelTest {
         tap("⌫")
         assertExpression("2×9")
     }
+
+    @Test
+    fun signToggleBeforeABracketNegatesTheBracket() {
+        tap("2", "+", "( )", "3", "( )")
+        vm.moveCursorTo(2) // "2+|(3)"
+        tap("+/−")
+        assertExpression("2+-(3)")
+    }
+
+    @Test
+    fun backspaceDoesntMergeADecimalIntoENotation() {
+        vm.loadHistoryEntry(HistoryEntry("10^5000", "1E+5000"))
+        tap("+", ".", "5")
+        assertExpression("1E+5000+.5")
+        vm.moveCursorTo(8) // after "+"
+        tap("⌫")
+        assertExpression("1E+5000+.5")
+    }
+
+    @Test
+    fun onlyDigitsGoInsideANumberInENotation() {
+        vm.setExpressionFromScan("1.5E3")
+        vm.moveCursorTo(3) // "1.5|E3"
+        tap("π", "e", "sin", "( )", "×", "!", "%", "√")
+        assertExpression("1.5E3")
+        tap("7")
+        assertExpression("1.57E3")
+        // Before or after the number, π still multiplies.
+        vm.moveCursorTo(6)
+        tap("π")
+        assertExpression("1.57E3π")
+        vm.moveCursorTo(0)
+        tap("π")
+        assertExpression("π1.57E3π")
+    }
 }

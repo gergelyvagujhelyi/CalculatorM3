@@ -369,6 +369,9 @@ class CalculatorViewModel(
         /** Integer exponents handled exactly by BigDecimal.pow (its documented limit). */
         private const val MAX_EXACT_POW_EXPONENT = 999_999_999
 
+        /** Keys that still work inside a number in E notation (see [insideENotation]). */
+        private val E_NOTATION_SAFE_LABELS = setOf("0", "1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "⌫", "=", "AC", "+/−")
+
         /** Keys that begin a new entry when pressed right after "=" (see [justEvaluated]). */
         private val NEW_ENTRY_LABELS = setOf("0", "1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "π", "e", "( )", "ln", "log", "sin", "cos", "tan")
 
@@ -439,12 +442,11 @@ class CalculatorViewModel(
      * After a deletion, a point may be glued to π, e, a bracket or a function, which can't be
      * evaluated. Keep the value instead: "2.π" (from "2.5π") drops the point, as 2. is 2, and
      * "π.5" (from "π5.5") becomes "π0.5". False when the deletion can't be kept: it merged two
-     * decimals into one number with a second point (more than the [pointsBefore] the number at the
-     * cursor had; text from a scan may already have two), or the "0" doesn't fit the length limit.
+     * numbers into one that can't be read (unless one already couldn't: [unreadableBefore], as in a
+     * scanned "1.2.3"), or the "0" doesn't fit the length limit.
      */
-    private fun unglueDecimalPoint(pointsBefore: Int): Boolean {
-        val points = operandAround(cursorPosition).count { it == '.' }
-        if (points > 1 && points > pointsBefore) return false
+    private fun unglueDecimalPoint(unreadableBefore: Boolean): Boolean {
+        if (isUnreadableNumber(operandAround(cursorPosition)) && !unreadableBefore) return false
         val before = expression.getOrNull(cursorPosition - 1)
         val after = expression.getOrNull(cursorPosition)
         if (before == '.' && (after == 'π' || after == 'e' || after == '(' ||
@@ -457,6 +459,25 @@ class CalculatorViewModel(
             expression = expression.substring(0, cursorPosition) + "0" + expression.substring(cursorPosition)
         }
         return true
+    }
+
+    /** Two points ("2.5.5"), or a point after the E of E notation ("1E+5000.5"). */
+    private fun isUnreadableNumber(operand: String): Boolean {
+        val e = operand.indexOf('E')
+        return operand.count { it == '.' } > 1 || (e >= 0 && operand.indexOf('.', e) >= 0)
+    }
+
+    /**
+     * True with the cursor inside a number in E notation ("1.5|E3", "1.5E|3"), where only digits
+     * can go: π, a function or an operator there would split the number or change what the E
+     * applies to ("1.5πE3" is 1.5 × π × 1000).
+     */
+    private fun insideENotation(): Boolean {
+        val before = expression.getOrNull(cursorPosition - 1) ?: return false
+        val after = expression.getOrNull(cursorPosition) ?: return false
+        if (before in OPERAND_BOUNDARIES && !(before == '+' || before == '-')) return false
+        if (after in OPERAND_BOUNDARIES) return false
+        return operandAround(cursorPosition).contains('E')
     }
 
     /**
@@ -530,6 +551,7 @@ class CalculatorViewModel(
             }
         }
         if (label == "AC" || label == "=") typingInRoot = false
+        if (label !in E_NOTATION_SAFE_LABELS && insideENotation()) return
         when (label) {
             "AC" -> {
                 expression = ""
@@ -568,14 +590,14 @@ class CalculatorViewModel(
                         else -> {
                             val previous = expression
                             val previousCursor = cursorPosition
-                            // Points in the numbers on both sides of what's deleted.
-                            val pointsBefore = maxOf(
-                                operandAround(cursorPosition - 1).count { it == '.' },
-                                operandAround(cursorPosition).count { it == '.' }
-                            )
+                            // Whether the numbers on both sides of what's deleted were already
+                            // unreadable (a scanned "1.2.3"): then ⌫ must still work.
+                            val unreadableBefore = isUnreadableNumber(operandAround(cursorPosition - 1)) ||
+                                isUnreadableNumber(operandAround(cursorPosition))
                             deleteAtCursor()
-                            // Refused when it would merge two decimals ("2.5+.5" → "2.5.5").
-                            if (!unglueDecimalPoint(pointsBefore)) {
+                            // Refused when it would merge two numbers into an unreadable one
+                            // ("2.5+.5" → "2.5.5", "1E+5000+.5" → "1E+5000.5").
+                            if (!unglueDecimalPoint(unreadableBefore)) {
                                 expression = previous
                                 cursorPosition = previousCursor
                             }
@@ -630,7 +652,7 @@ class CalculatorViewModel(
                     // If cursor is right at a boundary, check if there's an operand ahead
                     operandStart >= cursorPosition && operandStart > 0 -> {
                         val operandAhead = ch != null && (ch.isDigit() || ch == '.' || ch == '-' || ch == 'π' ||
-                            ch == 'e' || FUNCTION_NAMES.any { expression.startsWith(it, operandStart) })
+                            ch == 'e' || ch == '(' || FUNCTION_NAMES.any { expression.startsWith(it, operandStart) })
                         if (operandAhead) {
                             operandStart // negate the operand starting here
                         } else {
