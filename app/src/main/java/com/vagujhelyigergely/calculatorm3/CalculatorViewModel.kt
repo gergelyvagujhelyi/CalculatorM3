@@ -492,12 +492,12 @@ class CalculatorViewModel(
      * The number the cursor is in, between operators and brackets. The sign of an exponent
      * ("1E+5000" from history) belongs to the number, not an operator.
      */
-    private fun operandAround(cursor: Int): String {
-        fun isBoundary(i: Int) = expression[i] in OPERAND_BOUNDARIES &&
-            !(expression.getOrNull(i - 1) == 'E' && expression.getOrNull(i - 2)?.isDigit() == true)
+    private fun operandAround(cursor: Int, expr: String = expression): String {
+        fun isBoundary(i: Int) = expr[i] in OPERAND_BOUNDARIES &&
+            !(expr.getOrNull(i - 1) == 'E' && expr.getOrNull(i - 2)?.isDigit() == true)
         val start = (cursor - 1 downTo 0).firstOrNull { isBoundary(it) }?.plus(1) ?: 0
-        val end = (cursor until expression.length).firstOrNull { isBoundary(it) } ?: expression.length
-        return expression.substring(start, end)
+        val end = (cursor until expr.length).firstOrNull { isBoundary(it) } ?: expr.length
+        return expr.substring(start, end)
     }
 
     private fun deleteAtCursor() {
@@ -559,7 +559,10 @@ class CalculatorViewModel(
             }
         }
         if (label == "AC" || label == "=") typingInRoot = false
-        if (label !in E_NOTATION_SAFE_LABELS && insideENotation()) return
+        if (insideENotation() &&
+            // Between the E and its sign ("1E|+5000") not even a digit: "1E7+5000" adds 5000.
+            (label !in E_NOTATION_SAFE_LABELS || (isExponentSign(cursorPosition) && label.length == 1 && label[0].isDigit()))
+        ) return
         when (label) {
             "AC" -> {
                 expression = ""
@@ -664,7 +667,10 @@ class CalculatorViewModel(
                         val operandAhead = ch != null && (ch.isDigit() || ch == '.' || ch == '-' || ch == 'π' ||
                             ch == 'e' || ch == '(' || FUNCTION_NAMES.any { expression.startsWith(it, operandStart) })
                         if (operandAhead) {
-                            operandStart // negate the operand starting here
+                            // Between a function and its bracket ("√|(9)"): the sign goes before
+                            // the function, not inside it ("√-(9)" can't be evaluated).
+                            val function = if (ch == '(') functionBefore(expression, operandStart) else null
+                            operandStart - (function?.length ?: 0) // negate the operand starting here
                         } else {
                             0 // no operand ahead, negate whole expression
                         }
@@ -790,8 +796,9 @@ class CalculatorViewModel(
                 }
             }
             "." -> {
-                // Check the full operand around the cursor (not just before it)
-                val operand = operandAround(cursorPosition)
+                // Check the number the point would land in: no second point, none in an exponent
+                // ("1.5E3" is fine, "1E3.5" isn't).
+                val withPoint = expression.substring(0, cursorPosition) + "." + expression.substring(cursorPosition)
                 // π, a percent, a factorial or a closing bracket ends a number, so a point right
                 // after one ("2π.", "5%.") can only produce an invalid expression; so does one right
                 // before π, e, a bracket or a function ("2.π", "2.(3)", "2.sin(30)"), or in E
@@ -800,7 +807,7 @@ class CalculatorViewModel(
                 val charAfter = expression.getOrNull(cursorPosition)
                 val beforeConstantOrFunction = charAfter == 'π' || charAfter == 'e' || charAfter == '(' ||
                     FUNCTION_NAMES.any { expression.startsWith(it, cursorPosition) }
-                if (!operand.contains(".") && !operand.contains('E') && charBefore !in NUMBER_ENDING_CHARS &&
+                if (!isUnreadableNumber(operandAround(cursorPosition + 1, withPoint)) && charBefore !in NUMBER_ENDING_CHARS &&
                     !beforeConstantOrFunction
                 ) {
                     insertAtCursor(label)

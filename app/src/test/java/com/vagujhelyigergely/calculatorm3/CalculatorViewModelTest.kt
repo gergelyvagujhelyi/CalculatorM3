@@ -3596,4 +3596,38 @@ class CalculatorViewModelTest {
         assertExpression("π0.5")
         assertEquals(2, vm.cursorPosition)
     }
+
+    @Test
+    fun signToggleBetweenARootAndItsBracketNegatesTheRoot() {
+        tap("√", "9")
+        vm.moveCursorTo(1) // "√|(9)"
+        tap("+/−")
+        assertExpression("-√(9)")
+    }
+
+    @Test
+    fun aDigitCantGoBetweenTheEAndItsSign() {
+        vm.loadHistoryEntry(HistoryEntry("10^5000", "1E+5000"))
+        vm.moveCursorTo(2) // "1E|+5000"
+        tap("7")
+        assertExpression("1E+5000")
+        // Other keys allowed there still work (and don't crash).
+        tap("+/−")
+        assertExpression("-1E+5000")
+        tap("AC")
+        assertExpression("")
+    }
+
+    @Test
+    fun aPointCanGoIntoTheMantissaOfENotation() {
+        vm.setExpressionFromScan("15E3")
+        vm.moveCursorTo(1) // "1|5E3"
+        tap(".")
+        assertExpression("1.5E3")
+        tap(".") // a second point is still refused
+        assertExpression("1.5E3")
+        vm.moveCursorTo(5) // after the E's digits: no point in the exponent
+        tap(".")
+        assertExpression("1.5E3")
+    }
 }
