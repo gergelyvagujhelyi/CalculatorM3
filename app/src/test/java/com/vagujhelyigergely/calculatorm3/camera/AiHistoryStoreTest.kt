@@ -86,6 +86,19 @@ class AiHistoryStoreTest {
     }
 
     @Test
+    fun `an answer saved with a lowercase exponent loads as E notation`() {
+        // Saved before answers used "E": "1.5e10" in the calculator is 1.5 × e × 10.
+        store.add(AiHistoryEntry(
+            id = "", timestamp = 1, mode = AiEntry.CAMERA, output = "1.5e10", outcome = AiHistoryOutcome.SOLVED,
+            answer = "1.5e10", steps = SolvedSteps("p", "", "1.5e10", "2.5e-3"), model = "m", elapsedMs = 1
+        ))
+        val loaded = store.load().single()
+        assertEquals("1.5E10", loaded.answer)
+        assertEquals("2.5E-3", loaded.steps!!.usableAnswer)
+        assertEquals("1.5e10", loaded.steps!!.answer) // shown as the model wrote it
+    }
+
+    @Test
     fun `an entry can be found by its id`() {
         val saved = store.add(typed(7))
         assertEquals(saved, store.find(saved.id))

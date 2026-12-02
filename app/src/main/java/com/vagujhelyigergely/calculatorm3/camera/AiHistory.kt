@@ -160,6 +160,13 @@ class AiHistoryStore(private val dir: File, private val maxEntries: Int = MAX_EN
             }
         }
 
+        /**
+         * Answers saved before "Use" wrote E notation have "1.5e10", which the calculator reads
+         * as 1.5 × e × 10. A usable answer is a plain number, so an "e" there is an exponent.
+         */
+        private val lowerCaseExponent = Regex("(?<=[\\d.])e(?=[+-]?\\d)")
+        private fun upperCaseExponent(answer: String) = answer.replace(lowerCaseExponent, "E")
+
         internal fun fromJson(o: JSONObject): AiHistoryEntry = AiHistoryEntry(
             id = o.getString("id"),
             timestamp = o.getLong("timestamp"),
@@ -177,9 +184,12 @@ class AiHistoryStore(private val dir: File, private val maxEntries: Int = MAX_EN
             output = o.getString("output"),
             outcome = AiHistoryOutcome.valueOf(o.getString("outcome")),
             message = o.optString("message").takeIf { o.has("message") },
-            answer = o.optString("answer"),
+            answer = upperCaseExponent(o.optString("answer")),
             steps = o.optJSONObject("steps")?.let {
-                SolvedSteps(it.getString("problem"), it.getString("steps"), it.getString("answer"), it.getString("usable"))
+                SolvedSteps(
+                    it.getString("problem"), it.getString("steps"), it.getString("answer"),
+                    upperCaseExponent(it.getString("usable"))
+                )
             },
             model = o.getString("model"),
             speed = o.optString("speed").takeIf { o.has("speed") }

@@ -617,7 +617,7 @@ class CalculatorViewModel(
                             expression.getOrNull(cursorPosition) != '(' -> {
                             val nameStart = cursorPosition - (nameBefore ?: "√").length
                             expression = expression.removeRange(nameStart, cursorPosition)
-                            cursorPosition = nameStart + repairJoin(nameStart)
+                            cursorPosition = nameStart + keepSignedFactor(nameStart) + repairJoin(nameStart)
                         }
                         nameBefore != null ->
                             removeFunction(cursorPosition - nameBefore.length, cursorPosition, FunctionEdge.NAME)
@@ -633,6 +633,8 @@ class CalculatorViewModel(
                             val unreadableBefore = isUnreadableNumber(operandAround(cursorPosition - 1)) ||
                                 isUnreadableNumber(operandAround(cursorPosition))
                             val deleted = expression[cursorPosition - 1]
+                            // "1E|+5000" → "1+5000" would add 5000; the sign must go first.
+                            if (deleted == 'E' && isExponentSign(cursorPosition)) return
                             deleteAtCursor()
                             // A plain "(" takes its ")" with it: "2(3+4)" → "2×3+4", not "2×3+4)".
                             // What followed the ")" stays a product ("2(3)4" → "2×3×4").
@@ -641,6 +643,7 @@ class CalculatorViewModel(
                                 expression = expression.removeRange(close, close + 1)
                                 if (close > cursorPosition) repairJoin(close)
                             }
+                            if (deleted == '(') keepSignedFactor(cursorPosition)
                             // A bracket, π, e, "!" or "%" between two numbers multiplied them: keep
                             // that product ("(2)3" → "(2×3", not 23). An operator's numbers just join.
                             if (deleted in "()πe!%") cursorPosition += repairJoin(cursorPosition).coerceAtMost(0)
@@ -954,6 +957,19 @@ class CalculatorViewModel(
             }
             else -> 0
         }
+    }
+
+    /**
+     * After a function name or "(" was removed at [at], a sign that was its argument's ("2sin-30",
+     * "2(-3)") would subtract from what's before it ("2-30"): put a "×" in to keep the product.
+     * Returns the change in length at [at]: 0 or 1.
+     */
+    private fun keepSignedFactor(at: Int): Int {
+        val a = expression.getOrNull(at - 1) ?: return 0
+        if (expression.getOrNull(at) != '-' || !(a.isDigit() || a == '.' || a in NUMBER_ENDING_CHARS)) return 0
+        if (!fitsLengthLimit(expression.length + 1)) return 0
+        expression = expression.substring(0, at) + "×" + expression.substring(at)
+        return 1
     }
 
     /** Where ⌫ was pressed on a function: between its name and "(", after "(", or after ")". */

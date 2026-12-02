@@ -3558,6 +3558,42 @@ class CalculatorViewModelTest {
     }
 
     @Test
+    fun removingANameOrBracketBeforeASignKeepsTheProduct() {
+        // "2sin-30" is 2 × sin(−30): without the name, "2-30" would be a subtraction.
+        vm.setExpressionFromScan("2sin-30")
+        vm.moveCursorTo(4)
+        tap("⌫")
+        assertExpression("2×-30")
+        vm.setExpressionFromScan("2√-9")
+        vm.moveCursorTo(2)
+        tap("⌫")
+        assertExpression("2×-9")
+        vm.setExpressionFromScan("2(-3)")
+        vm.moveCursorTo(2)
+        tap("⌫")
+        assertExpression("2×-3")
+        // A minus after π was already a subtraction, and stays one.
+        vm.setExpressionFromScan("2π-3")
+        vm.moveCursorTo(2)
+        tap("⌫")
+        assertExpression("2-3")
+    }
+
+    @Test
+    fun backspaceOnTheEOfASignedExponentIsRefused() {
+        // "1E|+5000" → "1+5000" would add 5000 to 1.
+        vm.loadHistoryEntry(HistoryEntry("10^5000", "1E+5000"))
+        vm.moveCursorTo(2)
+        tap("⌫")
+        assertExpression("1E+5000")
+        // Without a sign the digits just join, as for any other deletion.
+        vm.setExpressionFromScan("1E5")
+        vm.moveCursorTo(2)
+        tap("⌫")
+        assertExpression("15")
+    }
+
+    @Test
     fun anAsciiMinusAfterANumberIsASubtractionForSignToggle() {
         vm.setExpressionFromScan("2-5")
         tap("+/−")
