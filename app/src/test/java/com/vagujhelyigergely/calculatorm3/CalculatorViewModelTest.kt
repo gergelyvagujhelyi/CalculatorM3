@@ -1412,6 +1412,28 @@ class CalculatorViewModelTest {
     }
 
     @Test
+    fun backspaceNeverPullsDigitsIntoAnExponent() {
+        // "1E+(2)" is 1 + 2: deleting the "(" would leave "1E+2" = 100.
+        vm.setExpressionFromScan("1E+(2)")
+        vm.moveCursorTo(4)
+        tap("⌫")
+        assertExpression("1E+(2)")
+        // The same through π and a function.
+        vm.setExpressionFromScan("1E+π2")
+        vm.moveCursorTo(4)
+        tap("⌫")
+        assertExpression("1E+π2")
+        vm.setExpressionFromScan("1E+√(4)")
+        vm.moveCursorTo(5)
+        tap("⌫")
+        assertExpression("1E+√(4)")
+        // Deleting the exponent's own digits still works.
+        vm.setExpressionFromScan("1E+50")
+        tap("⌫")
+        assertExpression("1E+5")
+    }
+
+    @Test
     fun deletingATypedBracketBeforeTheKeypadMinusKeepsTheProduct() {
         // The − key inserts "−" (U+2212): "2(−3)" → ⌫ after "(" was "2−3" = −1, not −6.
         tap("2", "( )", "−", "3", "( )")

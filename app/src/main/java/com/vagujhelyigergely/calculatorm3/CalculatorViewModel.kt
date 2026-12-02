@@ -376,6 +376,8 @@ class CalculatorViewModel(
         // The keypad's "−" counts as the sign too: "1E−2" is 0.01, as the tokenizer reads it. A
         // sign goes with the E only when nothing it could apply to follows ("1E+", "1E+×2");
         // before π, e, a bracket or a function it's an operator ("1E−π" is 1 − π, not 1π).
+        private val exponentDigitRun = Regex("(?<=[\\d.])E[+\\-−]?(\\d+)")
+
         private val unfinishedExponent =
             Regex("(?<=[\\d.])E(?:[+\\-−](?=\$|[+\\-−×÷^)])|(?![+\\-−]?\\d))")
 
@@ -501,6 +503,10 @@ class CalculatorViewModel(
         if (isOperandBoundary(after) && !isExponentSign(cursorPosition)) return false
         return operandAround(cursorPosition).contains('E')
     }
+
+    /** How many digits all exponents in [expr] have together ("1E+50×2E3" has 3). */
+    private fun exponentDigits(expr: String): Int =
+        exponentDigitRun.findAll(expr).sumOf { it.groupValues[1].length }
 
     /**
      * After a deletion, an E or an exponent's sign now meets a sign that was an operator
@@ -628,6 +634,8 @@ class CalculatorViewModel(
             }
             "⌫" -> {
                 if (expression.isNotEmpty() && cursorPosition > 0) {
+                    val beforeDelete = expression
+                    val cursorBeforeDelete = cursorPosition
                     val charBefore = expression[cursorPosition - 1]
                     // A function is removed as a whole: from right after its "(" ("√(|9)"), from right
                     // after its ")" ("√(9)|"), or from between its name and "(" ("sin|(30)", where
@@ -687,6 +695,12 @@ class CalculatorViewModel(
                                 cursorPosition = previousCursor
                             }
                         }
+                    }
+                    // Whatever was removed, digits that followed it mustn't join an exponent:
+                    // "1E+(2)" is 1 + 2, "1E+2" would be 100.
+                    if (exponentDigits(expression) > exponentDigits(beforeDelete)) {
+                        expression = beforeDelete
+                        cursorPosition = cursorBeforeDelete
                     }
                 }
             }
