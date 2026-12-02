@@ -3379,4 +3379,33 @@ class CalculatorViewModelTest {
         tap(".")
         assertExpression("2(3)")
     }
+
+    @Test
+    fun factorialPercentAndCloseBracketArentTypedRightBeforeAPoint() {
+        tap("2", ".", "5")
+        vm.moveCursorTo(1) // "2|.5"
+        tap("!", "%")
+        assertExpression("2.5")
+        tap("AC", "( )", "2", ".", "5")
+        vm.moveCursorTo(2) // "(2|.5"
+        tap("( )")
+        assertExpression("(2.5")
+    }
+
+    @Test
+    fun backspaceNeverLeavesAPointGluedToAConstantOrBracket() {
+        // "2.5π" → ⌫ on the 5 would leave "2.π"; the point goes too (2. is 2).
+        tap("2", ".", "5", "π")
+        vm.moveCursorTo(3)
+        tap("⌫")
+        assertExpression("2π")
+        assertEquals(1, vm.cursorPosition)
+        // "π5.5" → ⌫ on the first 5 would leave "π.5"; it reads as π × 0.5.
+        tap("AC", "π", "5", ".", "5")
+        vm.moveCursorTo(2)
+        tap("⌫")
+        assertExpression("π0.5")
+        tapEquals()
+        assertExpression("1.57079632679489661923132169164")
+    }
 }

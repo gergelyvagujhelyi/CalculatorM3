@@ -29,7 +29,9 @@ class SolverPromptsTest {
 
     @Test
     fun `extract scientific notation`() {
-        assertEquals("1.5e10", SolverPrompts.extractAnswer("The result is\n1.5e10"))
+        // A capital E: "Use" puts the answer into the calculator, which reads a lowercase e as
+        // Euler's number (1.5e10 would be 1.5 × e × 10).
+        assertEquals("1.5E10", SolverPrompts.extractAnswer("The result is\n1.5e10"))
     }
 
     @Test
@@ -107,7 +109,7 @@ class SolverPromptsTest {
 
     @Test
     fun `scientific notation with plus`() {
-        assertEquals("2.5e+8", SolverPrompts.extractAnswer("2.5e+8"))
+        assertEquals("2.5E+8", SolverPrompts.extractAnswer("2.5e+8"))
     }
 
     // ── Hardened fallbacks (avoid confidently-wrong trailing tokens) ──

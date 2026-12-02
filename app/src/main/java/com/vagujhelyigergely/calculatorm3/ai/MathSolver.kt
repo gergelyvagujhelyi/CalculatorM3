@@ -219,9 +219,12 @@ object SolverPrompts {
                 else -> answer
             }
         }
-        // A bold-italic label ("***Answer: 42***") leaves one more mark at the end.
-        for (mark in listOf('*', '_')) {
-            if (label.count { it == mark } % 2 == 1 && answer.endsWith(mark)) answer = answer.dropLast(1).trim()
+        // A bold-italic label ("***Answer: 42***", "***Answer: 42***.") leaves one more mark,
+        // where its closer was.
+        for (mark in listOf("*", "_")) {
+            if (label.count { it == mark[0] } % 2 == 1) {
+                labelCloser(mark).find(answer)?.let { answer = answer.removeRange(it.range).trim() }
+            }
         }
         if (answer.isEmpty()) return null
         val problemIndex = lines.indexOfFirst { problemLabel.containsMatchIn(it) }
@@ -350,6 +353,7 @@ object SolverPrompts {
 
     /** Minus signs, wrappers, `a × 10^b` and separators rewritten the way [extractAnswer] reads numbers. */
     private fun normalizeNumbers(raw: String): String = raw
+        .replace(exponentE, "E") // the calculator reads only a capital E as an exponent
         .replace(minusVariants, "-")
         .replace(dashAsSign, "-")
         .replace(dashAsPunctuation, " ")

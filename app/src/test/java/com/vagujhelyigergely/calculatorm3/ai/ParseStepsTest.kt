@@ -223,4 +223,19 @@ class ParseStepsTest {
         assertEquals("1/4 or **0.25**", solved.answer)
         assertEquals("0.25", solved.usableAnswer)
     }
+
+    @Test
+    fun `a lowercase exponent is offered with a capital E, which the calculator reads as one`() {
+        assertEquals("1.5E3", parse("Problem: 1500 in scientific notation\nAnswer: 1.5e3")!!.usableAnswer)
+        assertEquals("1.5E3", SolverPrompts.extractAnswer("1.5e3"))
+    }
+
+    @Test
+    fun `a bold-italic label followed by text leaves no stray mark`() {
+        val p = "Problem: 6 × 7\n1. 6 × 7 = 42\n"
+        val solved = parse(p + "***Answer: 42***.")!!
+        assertEquals("42.", solved.answer)
+        assertEquals("42", solved.usableAnswer)
+        assertEquals("42 (exact)", parse(p + "***Answer: 42*** (exact)")!!.answer)
+    }
 }

@@ -429,6 +429,24 @@ class CalculatorViewModel(
         cursorPosition += text.length
     }
 
+    /**
+     * After a deletion, a point may be glued to π, e, a bracket or a function, which can't be
+     * evaluated. Keep the value instead: "2.π" (from "2.5π") drops the point, as 2. is 2, and
+     * "π.5" (from "π5.5") becomes "π0.5".
+     */
+    private fun unglueDecimalPoint() {
+        val before = expression.getOrNull(cursorPosition - 1)
+        val after = expression.getOrNull(cursorPosition)
+        if (before == '.' && (after == 'π' || after == 'e' || after == '(' ||
+                FUNCTION_NAMES.any { expression.startsWith(it, cursorPosition) })
+        ) {
+            expression = expression.removeRange(cursorPosition - 1, cursorPosition)
+            cursorPosition--
+        } else if (after == '.' && before != null && before in NUMBER_ENDING_CHARS) {
+            expression = expression.substring(0, cursorPosition) + "0" + expression.substring(cursorPosition)
+        }
+    }
+
     private fun deleteAtCursor() {
         if (cursorPosition > 0) {
             expression = expression.substring(0, cursorPosition - 1) + expression.substring(cursorPosition)
@@ -519,7 +537,10 @@ class CalculatorViewModel(
                             removeFunction(cursorPosition - 1 - openAfterName.length, cursorPosition - 1, FunctionEdge.OPEN)
                         closeOpen != null && closeName != null ->
                             removeFunction(closeOpen - closeName.length, closeOpen, FunctionEdge.CLOSE)
-                        else -> deleteAtCursor()
+                        else -> {
+                            deleteAtCursor()
+                            unglueDecimalPoint()
+                        }
                     }
                 }
             }
@@ -592,7 +613,8 @@ class CalculatorViewModel(
             }
             "%" -> {
                 val charBefore = if (cursorPosition > 0) expression[cursorPosition - 1] else null
-                if (charBefore != null && charBefore.isDigit()) {
+                // Not right before a point: "2%.5" can't be evaluated.
+                if (charBefore != null && charBefore.isDigit() && expression.getOrNull(cursorPosition) != '.') {
                     insertAtCursor("%")
                 }
             }
@@ -630,7 +652,7 @@ class CalculatorViewModel(
                         // A ")" is already here (a root's): step over it rather than add another.
                         cursorPosition++
                         typingInRoot = false
-                    } else {
+                    } else if (expression.getOrNull(cursorPosition) != '.') { // "(2).5" can't be evaluated
                         insertAtCursor(")")
                     }
                 } else if (charBefore != '.') {
@@ -661,7 +683,9 @@ class CalculatorViewModel(
             }
             "!" -> {
                 val charBefore = if (cursorPosition > 0) expression[cursorPosition - 1] else null
-                if (charBefore != null && (charBefore.isDigit() || charBefore == ')' || charBefore == 'π' || charBefore == 'e')) {
+                if (charBefore != null && (charBefore.isDigit() || charBefore == ')' || charBefore == 'π' || charBefore == 'e') &&
+                    expression.getOrNull(cursorPosition) != '.' // "2!.5" can't be evaluated
+                ) {
                     insertAtCursor("!")
                 }
             }
