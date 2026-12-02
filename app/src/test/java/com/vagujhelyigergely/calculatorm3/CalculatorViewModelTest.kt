@@ -3262,4 +3262,55 @@ class CalculatorViewModelTest {
         tap(".")
         assertExpression("1E+5000")
     }
+
+    @Test
+    fun signToggleNextToAnImplicitProductNegatesThatProduct() {
+        // Mid-expression: only the product (2)5 is negated, not the first term.
+        tap("3", "+", "( )", "2", "( )", "5")
+        assertExpression("3+(2)5")
+        vm.moveCursorTo(5) // right after ")"
+        tap("+/−")
+        assertExpression("3+-(2)5")
+        tap("+/−") // toggles back
+        assertExpression("3+(2)5")
+        tap("+/−")
+        tapEquals()
+        assertExpression("-7")
+        // With the cursor at the end: "(2)-5" and "3!-5" read as subtractions.
+        tap("AC", "( )", "2", "( )", "5", "+/−")
+        assertExpression("-(2)5")
+        tap("AC", "3", "!", "5", "+/−")
+        assertExpression("-3!5")
+        tapEquals()
+        assertExpression("-30")
+    }
+
+    @Test
+    fun removingAFunctionDoesntGlueTwoNumbersTogether() {
+        // "2sin(30)" mustn't become 230; the bracket keeps 2 × 30.
+        tap("2", "sin", "3", "0")
+        vm.moveCursorTo(4) // between "sin" and "("
+        tap("⌫")
+        assertExpression("2(30)")
+        // "2√(9)": typed as √(9), then 2 in front (√ after a number would wrap it instead).
+        tap("AC", "√", "9")
+        vm.moveCursorTo(0)
+        tap("2")
+        assertExpression("2√(9)")
+        vm.moveCursorTo(3) // right after "√("
+        tap("⌫")
+        assertExpression("2(9)")
+        assertEquals(2, vm.cursorPosition)
+        tap("AC", "√", "9")
+        vm.moveCursorTo(0)
+        tap("2")
+        vm.moveCursorTo(5) // after the root's ")"
+        tap("⌫")
+        assertExpression("2(9)")
+        // With an operator before, nothing is glued, so the brackets still go.
+        tap("AC", "2", "+", "√", "9")
+        vm.moveCursorTo(4)
+        tap("⌫")
+        assertExpression("2+9")
+    }
 }

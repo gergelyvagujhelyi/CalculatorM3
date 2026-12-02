@@ -205,14 +205,22 @@ object SolverPrompts {
             val inner = answer.removeSurrounding(mark)
             val odd = answer.split(mark).size % 2 == 0
             answer = when {
-                // The label opened bold ("**Answer: 42**"): the closing mark ends the answer.
-                label.split(mark).size % 2 == 0 && answer.endsWith(mark) -> answer.removeSuffix(mark).trim()
+                // The label opened bold ("**Answer: 42**", "**Answer: 42**."): its closer is the
+                // answer's last mark.
+                label.split(mark).size % 2 == 0 && mark in answer -> {
+                    val at = answer.lastIndexOf(mark)
+                    answer.removeRange(at, at + mark.length).trim()
+                }
                 // Bold around the whole value ("Answer: **42**").
                 inner.length < answer.length && inner.isNotBlank() && mark !in inner -> inner.trim()
                 odd && answer.endsWith(mark) -> answer.removeSuffix(mark).trim()
                 odd && answer.startsWith(mark) -> answer.removePrefix(mark).trim()
                 else -> answer
             }
+        }
+        // A bold-italic label ("***Answer: 42***") leaves one more mark at the end.
+        for (mark in listOf('*', '_')) {
+            if (label.count { it == mark } % 2 == 1 && answer.endsWith(mark)) answer = answer.dropLast(1).trim()
         }
         if (answer.isEmpty()) return null
         val problemIndex = lines.indexOfFirst { problemLabel.containsMatchIn(it) }

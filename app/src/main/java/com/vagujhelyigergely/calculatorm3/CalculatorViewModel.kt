@@ -508,12 +508,20 @@ class CalculatorViewModel(
                     }
                     if (nameBefore != null) {
                         val nameStart = cursorPosition - nameBefore.length
-                        val closingIndex = if (expression.getOrNull(cursorPosition) == '(')
-                            findMatchingClose(expression, cursorPosition) else null
-                        val nameEnd = if (expression.getOrNull(cursorPosition) == '(') cursorPosition + 1 else cursorPosition
-                        expression = (if (closingIndex != null) expression.removeRange(closingIndex, closingIndex + 1) else expression)
-                            .removeRange(nameStart, nameEnd)
+                        val hasBracket = expression.getOrNull(cursorPosition) == '('
+                        if (hasBracket && wouldGlueNumbers(expression, nameStart, cursorPosition + 1)) {
+                            expression = expression.removeRange(nameStart, cursorPosition) // "2sin(30)" → "2(30)"
+                        } else {
+                            val closingIndex = if (hasBracket) findMatchingClose(expression, cursorPosition) else null
+                            val nameEnd = if (hasBracket) cursorPosition + 1 else cursorPosition
+                            expression = (if (closingIndex != null) expression.removeRange(closingIndex, closingIndex + 1) else expression)
+                                .removeRange(nameStart, nameEnd)
+                        }
                         cursorPosition = nameStart
+                    } else if (function != null && wouldGlueNumbers(expression, cursorPosition - 1 - function.length, cursorPosition)) {
+                        // Only the name: "2√(9)" → "2(9)", not 29.
+                        expression = expression.removeRange(cursorPosition - 1 - function.length, cursorPosition - 1)
+                        cursorPosition -= function.length
                     } else if (function != null) {
                         // Delete √( (or ln(, log() together, and the matching )
                         val nameStart = cursorPosition - 1 - function.length
@@ -528,7 +536,13 @@ class CalculatorViewModel(
                     } else if (charBefore == ')') {
                         val openIndex = findMatchingOpen(expression, cursorPosition - 1)
                         val wrapper = openIndex?.let { functionBefore(expression, it) }
-                        if (openIndex != null && wrapper != null) {
+                        if (openIndex != null && wrapper != null &&
+                            wouldGlueNumbers(expression, openIndex - wrapper.length, openIndex + 1)
+                        ) {
+                            // Only the name: "2√(9)" → "2(9)", not 29.
+                            expression = expression.removeRange(openIndex - wrapper.length, openIndex)
+                            cursorPosition -= wrapper.length
+                        } else if (openIndex != null && wrapper != null) {
                             // Delete √( and ) (or ln( … )), keep cursor at end of inner content
                             expression = expression.removeRange(cursorPosition - 1, cursorPosition)
                                 .removeRange(openIndex - wrapper.length, openIndex + 1)
@@ -579,21 +593,23 @@ class CalculatorViewModel(
                         !(expression.getOrNull(it - 1) == 'E' && expression.getOrNull(it - 2)?.isDigit() == true) }
                     ?.plus(1) ?: 0
 
-                // If cursor is right at a boundary, check if there's an operand ahead
-                val effectiveStart = if (operandStart >= cursorPosition && operandStart > 0) {
-                    val ch = expression.getOrNull(operandStart)
-                    // Right after ")" or "!", what follows is multiplied ("(2)sin(30)", "3!e"): a "-"
-                    // there would read as a subtraction, so negate the whole expression instead.
-                    val afterImplicitProduct = expression[operandStart - 1] == ')' || expression[operandStart - 1] == '!'
-                    val operandAhead = ch != null && (ch == '-' || !afterImplicitProduct && (ch.isDigit() || ch == '.' ||
-                        ch == 'π' || ch == 'e' || FUNCTION_NAMES.any { expression.startsWith(it, operandStart) }))
-                    if (operandAhead) {
-                        operandStart // negate the operand starting here
-                    } else {
-                        0 // no operand ahead (e.g. after ')'), negate whole expression
+                val ch = expression.getOrNull(operandStart)
+                val effectiveStart = when {
+                    // Right after ")" or "!", what follows is multiplied ("(2)5", "3!e", "(2)sin(30)"):
+                    // a "-" there would read as a subtraction, so negate the whole product instead.
+                    operandStart > 0 && expression[operandStart - 1] in ")!" && ch != '-' ->
+                        productStart(expression, operandStart - 1)
+                    // If cursor is right at a boundary, check if there's an operand ahead
+                    operandStart >= cursorPosition && operandStart > 0 -> {
+                        val operandAhead = ch != null && (ch.isDigit() || ch == '.' || ch == '-' || ch == 'π' ||
+                            ch == 'e' || FUNCTION_NAMES.any { expression.startsWith(it, operandStart) })
+                        if (operandAhead) {
+                            operandStart // negate the operand starting here
+                        } else {
+                            0 // no operand ahead, negate whole expression
+                        }
                     }
-                } else {
-                    operandStart
+                    else -> operandStart
                 }
 
                 if (effectiveStart < expression.length && expression[effectiveStart] == '-') {
@@ -742,6 +758,34 @@ class CalculatorViewModel(
         // Every edit refreshes the preview from the new expression ("=" sets the result itself).
         if (label != "=") updatePreview()
         saveState()
+    }
+
+    /**
+     * Start of the product that ends at [from] ("3+(2)5" → the "(2)5"): back past bracketed
+     * groups to the nearest + − × ÷ ^ or unmatched "(" (an exponent's sign, "1E+5", isn't one).
+     */
+    private fun productStart(expr: String, from: Int): Int {
+        var depth = 0
+        for (i in from downTo 0) {
+            val c = expr[i]
+            when {
+                c == ')' -> depth++
+                c == '(' -> if (depth == 0) return i + 1 else depth--
+                depth == 0 && c in "+−×÷^" &&
+                    !(c == '+' && expr.getOrNull(i - 1) == 'E' && expr.getOrNull(i - 2)?.isDigit() == true) -> return i + 1
+            }
+        }
+        return 0
+    }
+
+    /**
+     * Removing a function's name and brackets ("2sin(30)") would glue its argument, starting at
+     * [contentStart], to a number ending before [nameStart]: "230". Keep the brackets then.
+     */
+    private fun wouldGlueNumbers(expr: String, nameStart: Int, contentStart: Int): Boolean {
+        val before = expr.getOrNull(nameStart - 1) ?: return false
+        val first = expr.getOrNull(contentStart) ?: return false
+        return (before.isDigit() || before == '.') && (first.isDigit() || first == '.')
     }
 
     /** A decimal point right before or after the cursor. */

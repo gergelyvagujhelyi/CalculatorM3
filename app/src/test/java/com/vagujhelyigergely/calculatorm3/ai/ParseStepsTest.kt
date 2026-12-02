@@ -193,4 +193,17 @@ class ParseStepsTest {
         // –1,500 (en dash) may be −1.5 as much as −1500.
         assertEquals("", parse("Problem: 3 ÷ 2, negated\nAnswer: –1,500")!!.usableAnswer)
     }
+
+    @Test
+    fun `the closer of a bold label is removed even with text after it`() {
+        val p = "Problem: 6 × 7\n1. 6 × 7 = 42\n"
+        val period = parse(p + "**Answer: 42**.")!!
+        assertEquals("42.", period.answer)
+        assertEquals("42", period.usableAnswer)
+        assertEquals("42 (exact)", parse(p + "**Answer: 42** (exact)")!!.answer)
+        assertEquals("2**10.", parse("Problem: 2 to the 10th\n**Answer: 2**10**.")!!.answer)
+        val boldItalic = parse(p + "***Answer: 42***")!!
+        assertEquals("42", boldItalic.answer)
+        assertEquals("42", boldItalic.usableAnswer)
+    }
 }
