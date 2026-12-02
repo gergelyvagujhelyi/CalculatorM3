@@ -185,4 +185,12 @@ class ParseStepsTest {
         assertEquals("", solved.usableAnswer)
         assertEquals("", parse("Problem: 1000 + 234\nAnswer: **1,234**")!!.usableAnswer)
     }
+
+    @Test
+    fun `European separators and a dash-signed comma group aren't offered for Use`() {
+        // 1.234,567 is 1234.567 in Europe; read as English it would become 1.234567.
+        assertEquals("", parse("Problem: 1000 + 234.567\n1. 1000 + 234,567 = 1.234,567\nAnswer: 1.234,567")!!.usableAnswer)
+        // –1,500 (en dash) may be −1.5 as much as −1500.
+        assertEquals("", parse("Problem: 3 ÷ 2, negated\nAnswer: –1,500")!!.usableAnswer)
+    }
 }

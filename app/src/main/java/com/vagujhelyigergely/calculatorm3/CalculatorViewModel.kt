@@ -246,7 +246,7 @@ class CalculatorViewModel(
         /** Characters that end a number: a decimal point can't follow them. */
         private val NUMBER_ENDING_CHARS = setOf('π', 'e', '%', '!', ')')
 
-        /** Largest |x| for x!: whole numbers exactly, fractions via the Gamma function. */
+        /** Largest |x| for x!: whole numbers by multiplying (see [factorial]), fractions via the Gamma function. */
         private const val MAX_FACTORIAL = 99
 
         /** Digits shown for a result that used a factorial of a fraction. */
@@ -711,15 +711,24 @@ class CalculatorViewModel(
                 }
             }
             "." -> {
-                // Check the full operand around the cursor (not just before it)
+                // Check the full operand around the cursor (not just before it). The sign of an
+                // exponent ("1E+5000" from history) belongs to the number, not an operator.
                 val operatorChars = setOf('+', '-', '×', '÷', '−', '^', '(', ')', '√', '!')
-                val start = (cursorPosition - 1 downTo 0).firstOrNull { expression[it] in operatorChars }?.plus(1) ?: 0
-                val end = (cursorPosition until expression.length).firstOrNull { expression[it] in operatorChars } ?: expression.length
+                fun isBoundary(i: Int) = expression[i] in operatorChars &&
+                    !(expression.getOrNull(i - 1) == 'E' && expression.getOrNull(i - 2)?.isDigit() == true)
+                val start = (cursorPosition - 1 downTo 0).firstOrNull { isBoundary(it) }?.plus(1) ?: 0
+                val end = (cursorPosition until expression.length).firstOrNull { isBoundary(it) } ?: expression.length
                 val operand = expression.substring(start, end)
                 // π, a percent, a factorial or a closing bracket ends a number, so a point right
-                // after one ("2π.", "5%.") can only produce an invalid expression.
+                // after one ("2π.", "5%.") can only produce an invalid expression; so does one right
+                // before π, e or a function ("2.π", "2.sin(30)"), or in E notation ("1E+5000.").
                 val charBefore = expression.getOrNull(cursorPosition - 1)
-                if (!operand.contains(".") && charBefore !in NUMBER_ENDING_CHARS) {
+                val charAfter = expression.getOrNull(cursorPosition)
+                val beforeConstantOrFunction = charAfter == 'π' || charAfter == 'e' ||
+                    FUNCTION_NAMES.any { expression.startsWith(it, cursorPosition) }
+                if (!operand.contains(".") && !operand.contains('E') && charBefore !in NUMBER_ENDING_CHARS &&
+                    !beforeConstantOrFunction
+                ) {
                     insertAtCursor(label)
                 }
             }
@@ -1155,7 +1164,7 @@ class CalculatorViewModel(
                         '!' -> {
                             val intVal = try { a.v.intValueExact() } catch (_: ArithmeticException) { null }
                             stack.addLast(SVal(when {
-                                // Whole numbers: exact, as before.
+                                // Whole numbers: multiplied up, rounding like × from 37! on.
                                 intVal != null && intVal in 0..MAX_FACTORIAL -> factorial(intVal.toLong())
                                 // Fractions: x! = Γ(x + 1), e.g. 0.5! = √π / 2.
                                 intVal == null && a.v.abs() <= BigDecimal(MAX_FACTORIAL) -> gammaFactorial(a.v)
@@ -1180,9 +1189,8 @@ class CalculatorViewModel(
      * a + b, exact when the aligned coefficients fit in [MAX_EXACT_DIGITS], otherwise rounded to
      * DECIMAL128 as before exact addition existed. The check runs before any scale alignment,
      * and BigDecimal's rounded add skips the alignment when one operand is far below the other's
-     * precision, so neither path allocates a huge coefficient. Only + and − (and ! of a whole
-     * number) are exact; ×, ÷, ^ and √ still round to DECIMAL128, so the calculator is not exact
-     * or symbolic arithmetic.
+     * precision, so neither path allocates a huge coefficient. Only + and − are exact; ×, ÷, ^,
+     * √ and ! still round to DECIMAL128, so the calculator is not exact or symbolic arithmetic.
      */
     private fun checkedExactAdd(a: BigDecimal, b: BigDecimal): BigDecimal {
         // A zero operand needs no alignment; skip it so a zero with an extreme scale is harmless.
@@ -1352,10 +1360,14 @@ class CalculatorViewModel(
         return bigLn(x).divide(LN10, LN_MC)
     }
 
-    /** n! exactly: 99! has 156 digits, so whole integers stay cheap and never need rounding. */
+    /**
+     * n! multiplied up with the same rounding as ×, so it agrees with the calculator's own
+     * products (n! − n × (n−1)! and 40! × 1 − 40! are 0). From 37! on that's not the exact value:
+     * exact factorials mixed with rounded products left differences such as 5728000000000.
+     */
     private fun factorial(n: Long): BigDecimal {
-        var result = java.math.BigInteger.ONE
-        for (i in 2..n) result = result.multiply(java.math.BigInteger.valueOf(i))
-        return BigDecimal(result)
+        var result = BigDecimal.ONE
+        for (i in 2..n) result = result.multiply(BigDecimal(i), MC)
+        return result
     }
 }

@@ -248,12 +248,15 @@ object SolverPrompts {
     private fun isWholeNumber(text: String): Boolean =
         // Compared with the text as extractAnswer reads it, so "−5", "1,234,567" and "0,5" count.
         // Bold around the number is fine, but "**" inside it is a power: "2**10" isn't 210. A
-        // single comma group ("1,500") may be a decimal comma (1.5), so it isn't offered at all.
+        // single comma group ("1,500") may be a decimal comma (1.5), and a point before a comma
+        // ("1.234,5") is the European style, so neither is offered.
         isPlainNumber(text) && "**" !in text.removeSurrounding("**") &&
-            !singleCommaGroup.matches(text.removeSurrounding("**")) &&
+            !singleCommaGroup.matches(text.removeSurrounding("**")) && !pointBeforeComma.containsMatchIn(text) &&
             extractAnswer(text) == normalizeNumbers(text)
 
-    private val singleCommaGroup = Regex("[-−]?[1-9]\\d{0,2},\\d{3}")
+    // Any sign normalizeNumbers reads as a minus: '-', U+2212, hyphens, en and em dashes.
+    private val singleCommaGroup = Regex("[-−‐‑﹣－–—]?[1-9]\\d{0,2},\\d{3}")
+    private val pointBeforeComma = Regex("\\.\\d*,")
 
     /**
      * No variable, '=' or unit: "x = 5", "5/4" passes here but extractAnswer then rejects the

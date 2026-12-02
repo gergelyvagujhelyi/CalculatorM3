@@ -3124,20 +3124,6 @@ class CalculatorViewModelTest {
     }
 
     @Test
-    fun factorialOfLargeWholeNumbersIsExact() {
-        // 37! and up have more than 34 significant digits; they were rounded on every step.
-        tap("4", "0", "!")
-        tapEquals()
-        assertExpression("815915283247897734345611269596115894272000000000")
-        tap("AC", "9", "9", "!")
-        tapEquals()
-        assertExpression(
-            "933262154439441526816992388562667004907159682643816214685929638952175999932299156089" +
-                "414639761565182862536979208272237582511852109168640000000000000000000000"
-        )
-    }
-
-    @Test
     fun aConstantOrFunctionNextToADecimalPointIsIgnored() {
         // "2.π" read as the number "2.3.14…", an error.
         tap("2", ".", "π", "e", "sin")
@@ -3249,5 +3235,31 @@ class CalculatorViewModelTest {
         assertExpression("-(2)5")
         tapEquals()
         assertExpression("-10")
+    }
+
+    @Test
+    fun factorialsAgreeWithTheCalculatorsOwnProducts() {
+        // An exact 40! next to rounded products left differences such as 5728000000000.
+        tap("4", "0", "!", "×", "1", "−", "4", "0", "!")
+        tapEquals()
+        assertExpression("0")
+        tap("AC", "4", "0", "!", "÷", "4", "0", "−", "3", "9", "!")
+        tapEquals()
+        assertExpression("0")
+    }
+
+    @Test
+    fun aPointIsntTypedBeforeAConstantOrFunctionOrIntoENotation() {
+        tap("2", "π")
+        vm.moveCursorTo(1) // "2|π"
+        tap(".")
+        assertExpression("2π")
+        tap("AC", "2", "sin", "3", "0")
+        vm.moveCursorTo(1) // "2|sin(30)"
+        tap(".")
+        assertExpression("2sin(30)")
+        vm.loadHistoryEntry(HistoryEntry("10^5000", "1E+5000"))
+        tap(".")
+        assertExpression("1E+5000")
     }
 }
