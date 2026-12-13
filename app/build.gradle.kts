@@ -106,6 +106,11 @@ android {
         compose = true
         buildConfig = true
     }
+    androidResources {
+        // Lists the values-* languages in the manifest, so Android 13+ offers the app in
+        // Settings → Apps → Language. The default (values/) language is in resources.properties.
+        generateLocaleConfig = true
+    }
     lint {
         // ChromeOsAbiSupport asks for an x86_64 build. LiteRT-LM (the on-device AI engine) ships
         // only arm64-v8a native libraries, so x86_64 isn't possible (see abiFilters above).

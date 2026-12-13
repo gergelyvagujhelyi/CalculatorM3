@@ -9,9 +9,9 @@ import java.util.Locale
  * - each line keeps its list marker ("1. ", "- ") and its line break;
  * - a line is split into sentences, since the translator takes one sentence at a time;
  * - maths is swapped for placeholders (MATH1, MATH2…) before translation and restored after:
- *   first all of it (TeX such as $…$ and plain expressions such as `8 × 6 = 48`), then, for a
- *   sentence that didn't come back intact, only the TeX;
- * - a sentence that still lost or changed a number or a placeholder stays in English, so the
+ *   first all of it (TeX such as $…$, plain expressions such as `8 × 6 = 48` and terms such as
+ *   `2x`), then, for a sentence that didn't come back intact, only the TeX;
+ * - a sentence that still lost or changed a number, a term or a placeholder stays in English, so the
  *   working shown never differs from what the model wrote.
  */
 object TranslationText {
@@ -23,11 +23,19 @@ object TranslationText {
     // TeX in $…$, $$…$$, \(…\), \[…\].
     private val tex = Regex("\\$\\$.+?\\$\\$|\\$[^$\\n]+\\$|\\\\\\(.+?\\\\\\)|\\\\\\[.+?\\\\]")
 
-    // Numbers or single-letter variables joined by at least one operator.
-    private const val OPERAND = "(?:\\d+(?:[.,]\\d+)*%?|[a-zA-Z](?![a-zA-Z]))"
+    private const val POWER = "[⁰¹²³⁴⁵⁶⁷⁸⁹]*"
+
+    // A number with variables right after it: 2x, 3ab, 4y². Not an ordinal (1st, 2nd, 3rd, 4th).
+    private const val TERM = "\\d+(?:[.,]\\d+)*(?!(?:st|nd|rd|th)(?![a-zA-Z]))[a-zA-Z]+$POWER"
+
+    // Terms, numbers or single-letter variables joined by at least one operator.
+    private const val OPERAND = "(?:$TERM|\\d+(?:[.,]\\d+)*%?|[a-zA-Z](?![a-zA-Z])$POWER)"
     private val expression = Regex(
         "(?<![\\p{L}\\d])\\(*\\s*$OPERAND(?:\\s*\\)*\\s*[-+*/×÷^=·≈<>≤≥−]\\s*\\(*\\s*$OPERAND)+\\s*\\)*"
     )
+
+    // A term on its own, as in "divide both sides by 2x".
+    private val term = Regex("(?<![\\p{L}\\d])$TERM(?![\\p{L}\\d])")
     private val number = Regex("\\d+(?:[.,]\\d+)*")
     private val anyPlaceholder = Regex("MATH\\d+")
 
@@ -111,7 +119,8 @@ object TranslationText {
             lead + placeholder(math.size) + trail
         }
         val withoutTex = swap(text, tex)
-        return Masked(if (withExpressions) swap(withoutTex, expression) else withoutTex, math)
+        val masked = if (withExpressions) swap(swap(withoutTex, expression), term) else withoutTex
+        return Masked(masked, math)
     }
 
     private fun restore(text: String, math: List<String>): String =
@@ -128,9 +137,15 @@ object TranslationText {
         if (placeholders != expected) return null
         // The numbers outside the maths must survive as they were, e.g. "40 euros".
         if (numbers(masked.text) != numbers(translated)) return null
+        // So must terms outside the maths ("2x", not "2X"): only TeX is masked on the second pass.
+        val translatedTerms = terms(translated).toMutableList()
+        if (!terms(masked.text).all { translatedTerms.remove(it) }) return null
         return restore(translated, masked.math)
     }
 
     private fun numbers(text: String): List<String> =
         number.findAll(anyPlaceholder.replace(text, " ")).map { it.value.replace(",", ".") }.sorted().toList()
+
+    private fun terms(text: String): List<String> =
+        term.findAll(anyPlaceholder.replace(text, " ")).map { it.value }.toList()
 }

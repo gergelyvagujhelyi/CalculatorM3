@@ -71,6 +71,45 @@ class TranslationTest {
     }
 
     @Test
+    fun aNumberWithAVariableIsMaths() {
+        val out = TranslationText.translate(
+            listOf(
+                "1. Subtract 3 from both sides: 2x = 8.",
+                "Solve 2x + 3 = 11.",
+                "Divide both sides by 2x. Then 3ab and 4y² remain.",
+            ),
+            translateSentences = ::upper
+        )
+        assertEquals(
+            listOf(
+                "1. SUBTRACT 3 FROM BOTH SIDES: 2x = 8.",
+                "SOLVE 2x + 3 = 11.",
+                "DIVIDE BOTH SIDES BY 2x. THEN 3ab AND 4y² REMAIN.",
+            ),
+            out
+        )
+        assertEquals("Solve MATH1.", calls.single()[1])
+    }
+
+    @Test
+    fun ordinalsAreWords() {
+        val out = TranslationText.translate(listOf("The 3rd step is the 2nd last."), translateSentences = ::upper)
+        assertEquals("THE 3RD STEP IS THE 2ND LAST.", out.single())
+    }
+
+    @Test
+    fun aChangedTermKeepsTheSentenceInEnglish() {
+        // The first pass loses the placeholder; the second, with only TeX masked, changes 2x.
+        var pass = 0
+        val out = TranslationText.translate(listOf("Divide both sides by 2x.")) { s ->
+            pass++
+            s.map { if (pass == 1) "DIVIDE BOTH SIDES." else it.uppercase() }
+        }.single()
+        assertEquals(2, pass)
+        assertEquals("Divide both sides by 2x.", out)
+    }
+
+    @Test
     fun englishFallbacksKeepTheirSpaceInChineseAndJapanese() {
         var pass = 0
         val out = TranslationText.translate(listOf("First step. Second step."), joiner = "") { s ->
