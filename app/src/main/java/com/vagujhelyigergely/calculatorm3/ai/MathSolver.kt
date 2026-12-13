@@ -179,8 +179,9 @@ object SolverPrompts {
     // "## Problem:"). Only the label's own decoration is removed: a '*' in the maths after it
     // ("5*4+3") must stay.
     // A list bullet may come first: "- **Answer:** 42" ("*" bullets are covered by [#*_\\s]).
+    // The answer line may also be numbered like the steps: "4. Answer: 2".
     private val problemLabel = Regex("^\\s*(?:[-•]\\s+)?[#*_\\s]*problem[*_]*\\s*:[*_]*\\s*", RegexOption.IGNORE_CASE)
-    private val answerLabel = Regex("^\\s*(?:[-•]\\s+)?[#*_\\s]*(final\\s+)?answer[*_]*\\s*:[*_]*\\s*", RegexOption.IGNORE_CASE)
+    private val answerLabel = Regex("^\\s*(?:[-•]\\s+|\\d+[.)]\\s+)?[#*_\\s]*(final\\s+)?answer[*_]*\\s*:[*_]*\\s*", RegexOption.IGNORE_CASE)
     // The model sometimes restates the picture prompt itself: "Solve the handwritten math problem 7+5".
     private val promptEcho = Regex(
         "^solve the (handwritten )?math problem( in this image)?\\s*[:.]?\\s*", RegexOption.IGNORE_CASE
@@ -209,12 +210,13 @@ object SolverPrompts {
             val inner = answer.removeSurrounding(mark)
             val odd = answer.split(mark).size % 2 == 0
             answer = when {
+                // Bold around the whole value ("Answer: **42**"), also after a bold label that
+                // didn't close before it ("**Answer: **42**").
+                inner.length < answer.length && inner.isNotBlank() && mark !in inner -> inner.trim()
                 // The label opened bold ("**Answer: 42**", "**Answer: 42**."): its closer is the
                 // first mark that ends a word (not a power: "**Answer: 2**10"; in "**Answer: 1/4**
                 // or **0.25**" the one after 1/4).
                 closer != null -> answer.removeRange(closer.range).trim()
-                // Bold around the whole value ("Answer: **42**").
-                inner.length < answer.length && inner.isNotBlank() && mark !in inner -> inner.trim()
                 odd && answer.endsWith(mark) -> answer.removeSuffix(mark).trim()
                 odd && answer.startsWith(mark) -> answer.removePrefix(mark).trim()
                 else -> answer
@@ -283,9 +285,20 @@ object SolverPrompts {
         val bare = answer.replace(answerWrappers, "$1").replace(answerDelimiters, "").trim()
         // The same value written two ways ("\frac{1}{4} or 0.25", "5/4 or 1.25"): the one option
         // that is a number on its own is the answer. Two such ("4 or 5") are a doubt, not an answer.
-        val options = bare.split(alternatives).map { it.trim().removeSuffix(".").trim() }
+        // Italics before a sentence period ("*42*.") are left for Markdown like bold ("**42**."),
+        // but the number inside is still the answer.
+        val options = bare.split(alternatives).map { withoutItalics(it.trim().removeSuffix(".").trim()) }
         val candidate = options.filter(::isWholeNumber).singleOrNull() ?: return ""
         return extractAnswer((working + candidate).joinToString("\n"))
+    }
+
+    /** [text] without single "*" or "_" around all of it ("*42*" → "42"; "**42**" and "*2*3*" stay). */
+    private fun withoutItalics(text: String): String {
+        for (mark in listOf("*", "_")) {
+            val inner = text.removeSurrounding(mark)
+            if (inner.length < text.length && inner.isNotBlank() && mark !in inner) return inner.trim()
+        }
+        return text
     }
 
     /**
@@ -372,8 +385,9 @@ object SolverPrompts {
         // With an '=', the answer is what follows the last one ("2 + 3 = 5", "x = 17 (12 + 5)").
         val candidateText = answerLine.substringAfterLast('=')
 
+        val linePrefix = answerLine.substring(0, answerLine.length - candidateText.length)
         val standalone = numberPattern.findAll(candidateText)
-            .filter { isStandalone(candidateText, it.range, lineHasEquals = '=' in answerLine) }
+            .filter { isStandalone(candidateText, it.range, lineHasEquals = '=' in answerLine, linePrefix) }
             .toList()
         // Exactly one complete number, or nothing: "4 or 5" and "1,5" are ambiguous.
         val match = standalone.singleOrNull() ?: return ""
@@ -414,16 +428,27 @@ object SolverPrompts {
      * checked, so it's accepted as before.
      */
     private fun agreesWithWorking(working: List<String>, answer: String): Boolean {
-        val resultIndex = working.indexOfLast { line ->
+        // A step's number ("4. The price increased by 20%.") is a list marker, not a result:
+        // counted, it would let a wrong final answer of 4 "agree".
+        val steps = working.map { it.replace(stepNumber, "") }
+        val resultIndex = steps.indexOfLast { line ->
             '=' in line && line.substringAfterLast('=').any { it.isDigit() }
         }
         if (resultIndex < 0) return true
-        val rhs = working[resultIndex].substringAfterLast('=')
-        val results = standaloneNumbers(rhs, lineHasEquals = true) +
-            working.drop(resultIndex + 1).flatMap { standaloneNumbers(it, lineHasEquals = '=' in it) }
+        val rhs = steps[resultIndex].substringAfterLast('=')
+        // A result that is a percentage ("= 20%", LaTeX "= 20\%") is the number before it: for a
+        // "by what percent" question, 20 is the answer.
+        val percent = percentResult.matchEntire(rhs.trim())?.groupValues?.get(1)
+        val results = listOfNotNull(percent) + standaloneNumbers(rhs, lineHasEquals = true) +
+            steps.drop(resultIndex + 1).flatMap { standaloneNumbers(it, lineHasEquals = '=' in it) }
         if (results.isEmpty()) return true
         return results.any { sameValue(it, answer) }
     }
+
+    // A numbered step's marker: "4. ", "4) ", optionally after a bullet or bold ("**4.** ").
+    private val stepNumber = Regex("^\\s*(?:[-•]\\s+)?[*_]*\\d+[.)][*_]*\\s+")
+    // A whole right-hand side that is one percentage, with an optional sentence period.
+    private val percentResult = Regex("(-?(?:\\d+\\.?\\d*|\\.\\d+))\\s*\\\\?%\\.?")
 
     private fun standaloneNumbers(text: String, lineHasEquals: Boolean): List<String> =
         numberPattern.findAll(text)
@@ -446,8 +471,12 @@ object SolverPrompts {
             long.setScale(short.scale(), java.math.RoundingMode.DOWN).compareTo(short) == 0
     }
 
-    /** True if the number at [range] isn't an operand of an operator or LaTeX group. */
-    private fun isStandalone(text: String, range: IntRange, lineHasEquals: Boolean): Boolean {
+    /**
+     * True if the number at [range] isn't an operand of an operator or LaTeX group. [linePrefix]
+     * is what came before [text] on its line (up to the last '='), where italics may have opened:
+     * "*x = 1/4* (0.25)".
+     */
+    private fun isStandalone(text: String, range: IntRange, lineHasEquals: Boolean, linePrefix: String = ""): Boolean {
         val before = text.substring(0, range.first).trimEnd().lastOrNull()
         val after = text.substring(range.last + 1).trimStart().firstOrNull()
         if (before != null && before in OPERAND_NEIGHBORS) return false
@@ -467,7 +496,7 @@ object SolverPrompts {
             val head = text.substring(0, paren.coerceAtLeast(0))
             val beforeParen = head.trimEnd().lastOrNull()
             // An opener earlier on the line too: "2* (3)" multiplies.
-            val lineHead = head.substringAfterLast('\n')
+            val lineHead = if ('\n' in head) head.substringAfterLast('\n') else linePrefix + head
             val italicCloser = beforeParen == '*' && head.length > head.trimEnd().length &&
                 head.trimEnd().dropLast(1).lastOrNull()?.isWhitespace() == false &&
                 lineHead.replace("**", "").count { it == '*' } % 2 == 0

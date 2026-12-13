@@ -672,6 +672,13 @@ class CalculatorViewModel(
                             val deleted = expression[cursorPosition - 1]
                             // "1E|+5000" → "1+5000" would add 5000; the sign must go first.
                             if (deleted == 'E' && isExponentSign(cursorPosition)) return
+                            // "1.5E|3" → "1.5", not "1.53" (1500 would become 1.53): an unsigned
+                            // exponent's digits go with its E.
+                            if (deleted == 'E' && hasMantissaBefore(expression, cursorPosition - 1)) {
+                                var end = cursorPosition
+                                while (end < expression.length && expression[end].isDigit()) end++
+                                expression = expression.removeRange(cursorPosition, end)
+                            }
                             deleteAtCursor()
                             // A plain "(" takes its ")" with it: "2(3+4)" → "2×3+4", not "2×3+4)".
                             // What followed the ")" stays a product ("2(3)4" → "2×3×4").

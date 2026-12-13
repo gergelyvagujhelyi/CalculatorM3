@@ -1412,6 +1412,31 @@ class CalculatorViewModelTest {
     }
 
     @Test
+    fun backspaceOnAnUnsignedExponentsERemovesTheExponent() {
+        // "1.5E|3" (1500) → ⌫ was "1.53"; the exponent goes with its E.
+        vm.setExpressionFromScan("1.5E3")
+        vm.moveCursorTo(4)
+        tap("⌫")
+        assertExpression("1.5")
+        assertEquals(3, vm.cursorPosition)
+        assertResult("1.5")
+        vm.setExpressionFromScan("2E10+1")
+        vm.moveCursorTo(2)
+        tap("⌫")
+        assertExpression("2+1")
+        assertEquals(1, vm.cursorPosition)
+        // An E still waiting for its digits just goes.
+        vm.setExpressionFromScan("1.5E")
+        tap("⌫")
+        assertExpression("1.5")
+        // A signed exponent's E is still refused.
+        vm.setExpressionFromScan("1E+5000")
+        vm.moveCursorTo(2)
+        tap("⌫")
+        assertExpression("1E+5000")
+    }
+
+    @Test
     fun backspaceNeverPullsDigitsIntoAnExponent() {
         // "1E+(2)" is 1 + 2: deleting the "(" would leave "1E+2" = 100.
         vm.setExpressionFromScan("1E+(2)")
@@ -3738,11 +3763,11 @@ class CalculatorViewModelTest {
         vm.moveCursorTo(2)
         tap("⌫")
         assertExpression("1E+5000")
-        // Without a sign the digits just join, as for any other deletion.
+        // Without a sign the exponent goes with its E, rather than joining the mantissa (#153).
         vm.setExpressionFromScan("1E5")
         vm.moveCursorTo(2)
         tap("⌫")
-        assertExpression("15")
+        assertExpression("1")
     }
 
     @Test
