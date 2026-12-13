@@ -365,5 +365,8 @@ class ParseStepsTest {
         assertEquals("", SolverPrompts.extractAnswer("x = 2* (3)"))
         assertEquals("", SolverPrompts.extractAnswer("2*x = 3* (4)"))
         assertEquals("", SolverPrompts.extractAnswer("Area = 3*4 = 12* (2)"))
+        assertEquals("", SolverPrompts.extractAnswer("2 * x = 3* (4)"))
+        assertEquals("", SolverPrompts.extractAnswer("* 2x = 3* (4)"))
+        assertEquals("", SolverPrompts.extractAnswer("*x* = 3* (4)"))
     }
 }

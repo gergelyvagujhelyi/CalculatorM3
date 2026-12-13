@@ -499,8 +499,8 @@ object SolverPrompts {
             val beforeParen = head.trimEnd().lastOrNull()
             // An opener earlier on the line too: "2* (3)" multiplies.
             val lineHead = head.substringAfterLast('\n')
-            // Before the last '=' only a mark that isn't glued on both sides counts: "*x = …"
-            // opened italics, "2*x = …" and "3*4 = …" multiplied.
+            // Before the last '=' only a mark glued to text on one side counts: "*x = …" opened
+            // italics; "2*x", "3*4" and "2 * x" multiplied, and "* 2x" is a list bullet.
             val prefixMarks = if ('\n' in head) 0 else italicMark.findAll(linePrefix.replace("**", "")).count()
             val italicCloser = beforeParen == '*' && head.length > head.trimEnd().length &&
                 head.trimEnd().dropLast(1).lastOrNull()?.isWhitespace() == false &&
@@ -512,8 +512,9 @@ object SolverPrompts {
         return true
     }
 
-    // A "*" that can open or close italics: not glued to a word or bracket on both sides.
-    private val italicMark = Regex("(?<![\\w)])\\*|\\*(?![\\w(])")
+    // A "*" that opens italics ("*x": a space or nothing before, text after) or closes them
+    // ("x*": text before, then a space, the end or punctuation).
+    private val italicMark = Regex("(?<!\\S)\\*(?=[^\\s*])|(?<=[^\\s*])\\*(?![\\w(*])")
 
     /**
      * "The answer is 42!": a '!' that ends a sentence of prose is punctuation, not a factorial.

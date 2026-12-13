@@ -46,6 +46,7 @@ class AnswerParsingDeviceTest {
         }
         assertEquals("0.25", SolverPrompts.extractAnswer("*x = 1/4* (0.25)"))
         assertEquals("", SolverPrompts.extractAnswer("2*x = 3* (4)"))
+        assertEquals("", SolverPrompts.extractAnswer("2 * x = 3* (4)"))
     }
 
     @Test
