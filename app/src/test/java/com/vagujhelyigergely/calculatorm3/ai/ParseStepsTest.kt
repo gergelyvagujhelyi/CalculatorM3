@@ -325,6 +325,10 @@ class ParseStepsTest {
         assertEquals("20", parse("$percentWorking\nAnswer: 20")!!.usableAnswer)
         assertEquals("20", parse("Problem: p\n1. 0.2 × 100 = 20%\nAnswer: 20")!!.usableAnswer)
         assertEquals("", parse("Problem: p\n1. 0.2 × 100 = 20%\nAnswer: 25")!!.usableAnswer)
+        // The percentage's value agrees too.
+        assertEquals("0.2", parse("Problem: 1/5 as a decimal\n1. 1/5 = 0.2 = 20%\nAnswer: 0.2")!!.usableAnswer)
+        assertEquals("0.75", parse("Problem: p\n1. 3/4 = 75%\nAnswer: 0.75")!!.usableAnswer)
+        assertEquals("", parse("Problem: p\n1. 3/4 = 75%\nAnswer: 7.5")!!.usableAnswer)
     }
 
     @Test
@@ -357,7 +361,9 @@ class ParseStepsTest {
     fun `italics opened before the last equals sign close before an aside`() {
         assertEquals("0.25", SolverPrompts.extractAnswer("*x = 1/4* (0.25)"))
         assertEquals("0.25", SolverPrompts.extractAnswer("*1/4* (0.25)"))
-        // Without the opener, "* (" still multiplies.
+        // Without the opener, "* (" still multiplies, also after a multiplication before the "=".
         assertEquals("", SolverPrompts.extractAnswer("x = 2* (3)"))
+        assertEquals("", SolverPrompts.extractAnswer("2*x = 3* (4)"))
+        assertEquals("", SolverPrompts.extractAnswer("Area = 3*4 = 12* (2)"))
     }
 }

@@ -45,6 +45,7 @@ class AnswerParsingDeviceTest {
             assertEquals(raw, "42", usable(raw))
         }
         assertEquals("0.25", SolverPrompts.extractAnswer("*x = 1/4* (0.25)"))
+        assertEquals("", SolverPrompts.extractAnswer("2*x = 3* (4)"))
     }
 
     @Test
@@ -52,5 +53,6 @@ class AnswerParsingDeviceTest {
         val working = "Problem: p\n1. 10 / 50 = 0.2\n2. 0.2 × 100 = 20\\%\n3. The price increased by 20%."
         assertEquals("", usable("$working\nAnswer: 3"))
         assertEquals("20", usable("$working\nAnswer: 20"))
+        assertEquals("0.75", usable("Problem: p\n1. 3/4 = 75%\nAnswer: 0.75"))
     }
 }

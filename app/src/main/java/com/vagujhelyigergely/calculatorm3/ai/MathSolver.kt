@@ -436,10 +436,12 @@ object SolverPrompts {
         }
         if (resultIndex < 0) return true
         val rhs = steps[resultIndex].substringAfterLast('=')
-        // A result that is a percentage ("= 20%", LaTeX "= 20\%") is the number before it: for a
-        // "by what percent" question, 20 is the answer.
+        // A result that is a percentage ("= 20%", LaTeX "= 20\%") stands for its number (20, for
+        // a "by what percent" question) and for its value (0.2, for "1/5 as a decimal").
         val percent = percentResult.matchEntire(rhs.trim())?.groupValues?.get(1)
-        val results = listOfNotNull(percent) + standaloneNumbers(rhs, lineHasEquals = true) +
+        val percentValues = percent?.toBigDecimalOrNull()
+            ?.let { listOf(percent, it.movePointLeft(2).toPlainString()) }.orEmpty()
+        val results = percentValues + standaloneNumbers(rhs, lineHasEquals = true) +
             steps.drop(resultIndex + 1).flatMap { standaloneNumbers(it, lineHasEquals = '=' in it) }
         if (results.isEmpty()) return true
         return results.any { sameValue(it, answer) }
@@ -496,16 +498,22 @@ object SolverPrompts {
             val head = text.substring(0, paren.coerceAtLeast(0))
             val beforeParen = head.trimEnd().lastOrNull()
             // An opener earlier on the line too: "2* (3)" multiplies.
-            val lineHead = if ('\n' in head) head.substringAfterLast('\n') else linePrefix + head
+            val lineHead = head.substringAfterLast('\n')
+            // Before the last '=' only a mark that isn't glued on both sides counts: "*x = …"
+            // opened italics, "2*x = …" and "3*4 = …" multiplied.
+            val prefixMarks = if ('\n' in head) 0 else italicMark.findAll(linePrefix.replace("**", "")).count()
             val italicCloser = beforeParen == '*' && head.length > head.trimEnd().length &&
                 head.trimEnd().dropLast(1).lastOrNull()?.isWhitespace() == false &&
-                lineHead.replace("**", "").count { it == '*' } % 2 == 0
+                (prefixMarks + lineHead.replace("**", "").count { it == '*' }) % 2 == 0
             if (beforeParen != null && beforeParen in "+-*/^×÷·" && !italicCloser) return false
         }
         // Digits glued to letters are identifiers or units without a space, not answers ("x2").
         if (before != null && before.isLetter() && range.first > 0 && !text[range.first - 1].isWhitespace()) return false
         return true
     }
+
+    // A "*" that can open or close italics: not glued to a word or bracket on both sides.
+    private val italicMark = Regex("(?<![\\w)])\\*|\\*(?![\\w(])")
 
     /**
      * "The answer is 42!": a '!' that ends a sentence of prose is punctuation, not a factorial.
