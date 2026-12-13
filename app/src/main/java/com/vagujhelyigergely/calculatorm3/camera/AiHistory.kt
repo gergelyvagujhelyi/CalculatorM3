@@ -2,6 +2,7 @@ package com.vagujhelyigergely.calculatorm3.camera
 
 import com.vagujhelyigergely.calculatorm3.ai.ScanQuality
 import com.vagujhelyigergely.calculatorm3.ai.SolvedSteps
+import com.vagujhelyigergely.calculatorm3.ai.SolverPrompts
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -167,7 +168,29 @@ class AiHistoryStore(private val dir: File, private val maxEntries: Int = MAX_EN
         private val lowerCaseExponent = Regex("(?<=[\\d.])e(?=[+-]?\\d)")
         private fun upperCaseExponent(answer: String) = answer.replace(lowerCaseExponent, "E")
 
-        internal fun fromJson(o: JSONObject): AiHistoryEntry = AiHistoryEntry(
+        /**
+         * Saved before "Use" stopped guessing (#158): a usable answer "2e-1" whose model output
+         * ended in "2e−1", which may be 2e − 1 as much as 0.2. Such an entry isn't offered for
+         * Use any more, as a new answer like it isn't.
+         */
+        private fun mayBeEulersE(o: JSONObject, usable: String): Boolean =
+            lowerCaseExponent.containsMatchIn(usable) && SolverPrompts.mayBeEulersE(o.getString("output"))
+
+        /**
+         * [fromJson], without a usable answer if it [mayBeEulersE]. A photo's entry has no steps to
+         * show the answer in, so it becomes one to check, as a new photo of "2e−1" would.
+         */
+        internal fun fromJson(o: JSONObject): AiHistoryEntry {
+            val entry = readJson(o)
+            if (entry.outcome != AiHistoryOutcome.SOLVED || !mayBeEulersE(o, o.optString("answer"))) return entry
+            return if (entry.steps != null) {
+                entry.copy(answer = "", steps = entry.steps.copy(usableAnswer = ""))
+            } else {
+                entry.copy(answer = "", outcome = AiHistoryOutcome.CHECK)
+            }
+        }
+
+        private fun readJson(o: JSONObject): AiHistoryEntry = AiHistoryEntry(
             id = o.getString("id"),
             timestamp = o.getLong("timestamp"),
             mode = AiEntry.valueOf(o.getString("mode")),

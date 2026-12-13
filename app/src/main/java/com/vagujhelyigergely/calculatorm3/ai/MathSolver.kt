@@ -369,10 +369,7 @@ object SolverPrompts {
      * [agreesWithWorking]): a final line of `25` after `1 ÷ 4 = 0.25` is rejected.
      */
     fun extractAnswer(raw: String): String {
-        // A lowercase e before a Unicode minus or dash ("2e−1") may be Euler's e (2e − 1 ≈ 4.44)
-        // as much as an exponent (0.2): Use mustn't guess. "2e-1" and "2E−1" are exponents.
-        val rawAnswerLine = raw.lines().lastOrNull { line -> line.any { it.isDigit() } }.orEmpty()
-        if (eulerOrExponent.containsMatchIn(rawAnswerLine)) return ""
+        if (mayBeEulersE(raw)) return ""
         val normalized = normalizeNumbers(raw)
 
         // The answer line is the last line with a digit, so a trailing sign-off ("Hope this
@@ -396,6 +393,16 @@ object SolverPrompts {
         // final line is checked against the working above it.
         if ('=' in answerLine) return answer
         return if (agreesWithWorking(lines.subList(0, answerIndex), answer)) answer else ""
+    }
+
+    /**
+     * The answer line of [raw] (its last line with a digit) has a lowercase e before a Unicode
+     * minus or dash ("2e−1"): Euler's e (2e − 1 ≈ 4.44) as much as an exponent (0.2), so Use
+     * mustn't guess. "2e-1" and "2E−1" are exponents.
+     */
+    fun mayBeEulersE(raw: String): Boolean {
+        val answerLine = raw.lines().lastOrNull { line -> line.any { it.isDigit() } }.orEmpty()
+        return eulerOrExponent.containsMatchIn(answerLine)
     }
 
     /** Minus signs, wrappers, `a × 10^b` and separators rewritten the way [extractAnswer] reads numbers. */

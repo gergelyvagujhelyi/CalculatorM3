@@ -99,6 +99,42 @@ class AiHistoryStoreTest {
     }
 
     @Test
+    fun `an old answer that may be Euler's e is no longer offered`() {
+        // Saved before #149: the model ended in "2e−1" (2e − 1 or 0.2), stored as usable "2e-1".
+        store.add(AiHistoryEntry(
+            id = "", timestamp = 1, mode = AiEntry.TYPE, typedText = "p",
+            output = "Problem: p\n1. 2 × e − 1\nAnswer: 2e−1", outcome = AiHistoryOutcome.SOLVED,
+            answer = "2e-1", steps = SolvedSteps("p", "1. 2 × e − 1", "2e−1", "2e-1"), model = "m", elapsedMs = 1
+        ))
+        store.add(AiHistoryEntry(
+            id = "", timestamp = 2, mode = AiEntry.CAMERA, output = "2e−1", outcome = AiHistoryOutcome.SOLVED,
+            answer = "2e-1", model = "m", elapsedMs = 1
+        ))
+        val (photo, typed) = store.load()
+        assertEquals(AiHistoryOutcome.SOLVED, typed.outcome)
+        assertEquals("", typed.answer)
+        assertEquals("", typed.steps!!.usableAnswer)
+        assertEquals("2e−1", typed.steps!!.answer) // still shown as the model wrote it
+        // A photo has no steps to show it in: it's one to check, as a new photo of "2e−1" is.
+        assertEquals(AiHistoryOutcome.CHECK, photo.outcome)
+        assertEquals("", photo.answer)
+        assertEquals("2e−1", photo.output)
+    }
+
+    @Test
+    fun `an old exponent the model wrote unambiguously still loads as E notation`() {
+        for (output in listOf("2e-1", "2E−1", "x = 2e-1")) {
+            store.add(AiHistoryEntry(
+                id = "", timestamp = 1, mode = AiEntry.CAMERA, output = output, outcome = AiHistoryOutcome.SOLVED,
+                answer = "2e-1", model = "m", elapsedMs = 1
+            ))
+            val loaded = store.load().first()
+            assertEquals(output, AiHistoryOutcome.SOLVED, loaded.outcome)
+            assertEquals(output, "2E-1", loaded.answer)
+        }
+    }
+
+    @Test
     fun `an entry can be found by its id`() {
         val saved = store.add(typed(7))
         assertEquals(saved, store.find(saved.id))
