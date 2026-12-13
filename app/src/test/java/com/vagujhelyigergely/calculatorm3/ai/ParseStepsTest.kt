@@ -305,4 +305,77 @@ class ParseStepsTest {
         assertEquals("42", solved.answer)
         assertEquals("42", solved.usableAnswer)
     }
+
+    // ── #133: step numbers, percentage results, a numbered answer line ──
+
+    private val percentWorking = "Problem: 50 rose to 60. By what percent?\n" +
+        "1. 60 - 50 = 10\n2. 10 / 50 = 0.2\n3. 0.2 × 100 = 20\\%\n4. The price increased by 20%."
+
+    @Test
+    fun `a step number after the result doesn't make a wrong answer agree`() {
+        assertEquals("", parse("$percentWorking\nAnswer: 4")!!.usableAnswer)
+        assertEquals("", parse("Problem: p\n1. 10 / 50 = 0.2\n2. Multiply by 100.\nAnswer: 2")!!.usableAnswer)
+        assertEquals("", parse("Problem: p\n1. 10 / 50 = 0.2\n**2.** Multiply by 100.\nAnswer: 2")!!.usableAnswer)
+        // A number the step states is still a result.
+        assertEquals("20", parse("Problem: p\n1. 10 / 50 = 0.2\n2. Multiply by 100 to get 20.\nAnswer: 20")!!.usableAnswer)
+    }
+
+    @Test
+    fun `a percentage result agrees with its number`() {
+        assertEquals("20", parse("$percentWorking\nAnswer: 20")!!.usableAnswer)
+        assertEquals("20", parse("Problem: p\n1. 0.2 × 100 = 20%\nAnswer: 20")!!.usableAnswer)
+        assertEquals("", parse("Problem: p\n1. 0.2 × 100 = 20%\nAnswer: 25")!!.usableAnswer)
+        // The percentage's value agrees too.
+        assertEquals("0.2", parse("Problem: 1/5 as a decimal\n1. 1/5 = 0.2 = 20%\nAnswer: 0.2")!!.usableAnswer)
+        assertEquals("0.75", parse("Problem: p\n1. 3/4 = 75%\nAnswer: 0.75")!!.usableAnswer)
+        assertEquals("", parse("Problem: p\n1. 3/4 = 75%\nAnswer: 7.5")!!.usableAnswer)
+    }
+
+    @Test
+    fun `a numbered answer line is the answer`() {
+        val solved = parse("Problem: 1 + 1\n1. 1 + 1 = 2\n2. Answer: 2")!!
+        assertEquals("1. 1 + 1 = 2", solved.steps)
+        assertEquals("2", solved.answer)
+        assertEquals("2", solved.usableAnswer)
+        assertEquals("2", parse("Problem: 1 + 1\n1. 1 + 1 = 2\n2) **Answer:** 2")!!.usableAnswer)
+    }
+
+    // ── #157: more emphasis around a plain answer ──
+
+    @Test
+    fun `bold around the value after a bold label is removed`() {
+        val solved = parse("Problem: 40 + 2\n1. 40 + 2 = 42\n**Answer: **42**")!!
+        assertEquals("42", solved.answer)
+        assertEquals("42", solved.usableAnswer)
+    }
+
+    @Test
+    fun `italics before a sentence period are offered like bold`() {
+        val solved = parse("Problem: 40 + 2\n1. 40 + 2 = 42\nAnswer: *42*.")!!
+        assertEquals("*42*.", solved.answer)
+        assertEquals("42", solved.usableAnswer)
+        assertEquals("42", parse("Problem: 40 + 2\n1. 40 + 2 = 42\nAnswer: _42_.")!!.usableAnswer)
+    }
+
+    @Test
+    fun `a multiplication before the last equals sign isn't read as italics`() {
+        // "*x = 1/4* (0.25)" isn't offered either (#157): telling an italics mark before the "="
+        // from a multiplication ("2 *x", "a* b") isn't safe.
+        for (line in listOf("x = 2* (3)", "2*x = 3* (4)", "Area = 3*4 = 12* (2)", "2 * x = 3* (4)",
+            "* 2x = 3* (4)", "*x* = 3* (4)", "2 *x = 3* (4)", "a* b = 3* (4)", "x* = 3* (4)")) {
+            assertEquals(line, "", SolverPrompts.extractAnswer(line))
+        }
+        assertEquals("0.25", SolverPrompts.extractAnswer("*1/4* (0.25)"))
+    }
+
+    @Test
+    fun `a fraction result agrees only with its value`() {
+        val p = "Problem: 1/5 as a decimal\n1. 1 ÷ 5 = 1/5\n2. Convert to a decimal.\n"
+        assertEquals("", parse(p + "Answer: 0.5")!!.usableAnswer)
+        assertEquals("0.2", parse(p + "Answer: 0.2")!!.usableAnswer)
+        assertEquals("0.333", parse("Problem: p\n1. 1 ÷ 3 = 1/3\n2. Convert.\nAnswer: 0.333")!!.usableAnswer)
+        assertEquals("", parse("Problem: p\n1. 1 ÷ 5 = \\frac{1}{5}\n2. Convert.\nAnswer: 0.5")!!.usableAnswer)
+        assertEquals("0.2", parse("Problem: p\n1. 1 ÷ 5 = \$\\frac{1}{5}\$\nAnswer: 0.2")!!.usableAnswer)
+        assertEquals("-0.5", parse("Problem: p\n1. -1 ÷ 2 = -1/2\nAnswer: -0.5")!!.usableAnswer)
+    }
 }

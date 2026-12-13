@@ -38,8 +38,21 @@ class AnswerParsingDeviceTest {
             "Problem: 6 × 7\n1. 6 × 7 = 42\n***Answer: 42***",
             "Problem: 6 × 7\n1. 6 × 7 = 42\nAnswer: *42*",
             "Problem: 6 × 7\n1. 6 × 7 = 42\n- **Answer:** 42",
+            "Problem: 6 × 7\n1. 6 × 7 = 42\n**Answer: **42**",
+            "Problem: 6 × 7\n1. 6 × 7 = 42\nAnswer: *42*.",
+            "Problem: 6 × 7\n1. 6 × 7 = 42\n2. Answer: 42",
         )) {
             assertEquals(raw, "42", usable(raw))
         }
+    }
+
+    @Test
+    fun stepNumbersAndPercentages() {
+        val working = "Problem: p\n1. 10 / 50 = 0.2\n2. 0.2 × 100 = 20\\%\n3. The price increased by 20%."
+        assertEquals("", usable("$working\nAnswer: 3"))
+        assertEquals("20", usable("$working\nAnswer: 20"))
+        assertEquals("0.75", usable("Problem: p\n1. 3/4 = 75%\nAnswer: 0.75"))
+        assertEquals("", usable("Problem: p\n1. 1 ÷ 5 = \\frac{1}{5}\n2. Convert.\nAnswer: 0.5"))
+        assertEquals("0.2", usable("Problem: p\n1. 1 ÷ 5 = 1/5\n2. Convert.\nAnswer: 0.2"))
     }
 }
