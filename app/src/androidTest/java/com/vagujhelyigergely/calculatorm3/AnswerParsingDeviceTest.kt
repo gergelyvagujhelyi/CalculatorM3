@@ -18,7 +18,8 @@ class AnswerParsingDeviceTest {
         assertEquals("1234.5", SolverPrompts.extractAnswer("Total: 1,234.5"))
         assertEquals("", SolverPrompts.extractAnswer("The answer is 1.234,567"))
         assertEquals("0.125", SolverPrompts.extractAnswer("1 ÷ 8 = 0,125"))
-        assertEquals("", usable("Problem: 3 ÷ 2\n1. 3 ÷ 2 = 1,500\nAnswer: 1,500"))
+        // A single comma group is read as English, as on the camera path (#151).
+        assertEquals("1500", usable("Problem: 1000 + 500\n1. 1000 + 500 = 1,500\nAnswer: 1,500"))
         assertEquals("1234567", usable("Problem: p\n1. 1000000 + 234567 = 1,234,567\nAnswer: 1,234,567"))
     }
 
