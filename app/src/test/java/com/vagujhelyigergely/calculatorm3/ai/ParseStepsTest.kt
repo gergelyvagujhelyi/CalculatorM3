@@ -358,15 +358,24 @@ class ParseStepsTest {
     }
 
     @Test
-    fun `italics opened before the last equals sign close before an aside`() {
-        assertEquals("0.25", SolverPrompts.extractAnswer("*x = 1/4* (0.25)"))
+    fun `a multiplication before the last equals sign isn't read as italics`() {
+        // "*x = 1/4* (0.25)" isn't offered either (#157): telling an italics mark before the "="
+        // from a multiplication ("2 *x", "a* b") isn't safe.
+        for (line in listOf("x = 2* (3)", "2*x = 3* (4)", "Area = 3*4 = 12* (2)", "2 * x = 3* (4)",
+            "* 2x = 3* (4)", "*x* = 3* (4)", "2 *x = 3* (4)", "a* b = 3* (4)", "x* = 3* (4)")) {
+            assertEquals(line, "", SolverPrompts.extractAnswer(line))
+        }
         assertEquals("0.25", SolverPrompts.extractAnswer("*1/4* (0.25)"))
-        // Without the opener, "* (" still multiplies, also after a multiplication before the "=".
-        assertEquals("", SolverPrompts.extractAnswer("x = 2* (3)"))
-        assertEquals("", SolverPrompts.extractAnswer("2*x = 3* (4)"))
-        assertEquals("", SolverPrompts.extractAnswer("Area = 3*4 = 12* (2)"))
-        assertEquals("", SolverPrompts.extractAnswer("2 * x = 3* (4)"))
-        assertEquals("", SolverPrompts.extractAnswer("* 2x = 3* (4)"))
-        assertEquals("", SolverPrompts.extractAnswer("*x* = 3* (4)"))
+    }
+
+    @Test
+    fun `a fraction result agrees only with its value`() {
+        val p = "Problem: 1/5 as a decimal\n1. 1 ÷ 5 = 1/5\n2. Convert to a decimal.\n"
+        assertEquals("", parse(p + "Answer: 0.5")!!.usableAnswer)
+        assertEquals("0.2", parse(p + "Answer: 0.2")!!.usableAnswer)
+        assertEquals("0.333", parse("Problem: p\n1. 1 ÷ 3 = 1/3\n2. Convert.\nAnswer: 0.333")!!.usableAnswer)
+        assertEquals("", parse("Problem: p\n1. 1 ÷ 5 = \\frac{1}{5}\n2. Convert.\nAnswer: 0.5")!!.usableAnswer)
+        assertEquals("0.2", parse("Problem: p\n1. 1 ÷ 5 = \$\\frac{1}{5}\$\nAnswer: 0.2")!!.usableAnswer)
+        assertEquals("-0.5", parse("Problem: p\n1. -1 ÷ 2 = -1/2\nAnswer: -0.5")!!.usableAnswer)
     }
 }

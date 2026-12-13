@@ -385,9 +385,8 @@ object SolverPrompts {
         // With an '=', the answer is what follows the last one ("2 + 3 = 5", "x = 17 (12 + 5)").
         val candidateText = answerLine.substringAfterLast('=')
 
-        val linePrefix = answerLine.substring(0, answerLine.length - candidateText.length)
         val standalone = numberPattern.findAll(candidateText)
-            .filter { isStandalone(candidateText, it.range, lineHasEquals = '=' in answerLine, linePrefix) }
+            .filter { isStandalone(candidateText, it.range, lineHasEquals = '=' in answerLine) }
             .toList()
         // Exactly one complete number, or nothing: "4 or 5" and "1,5" are ambiguous.
         val match = standalone.singleOrNull() ?: return ""
@@ -441,7 +440,10 @@ object SolverPrompts {
         val percent = percentResult.matchEntire(rhs.trim())?.groupValues?.get(1)
         val percentValues = percent?.toBigDecimalOrNull()
             ?.let { listOf(percent, it.movePointLeft(2).toPlainString()) }.orEmpty()
-        val results = percentValues + standaloneNumbers(rhs, lineHasEquals = true) +
+        // A result that is one fraction ("= 1/5", "= \frac{1}{5}") is its value: without this,
+        // working that ends in a fraction can't be checked, and any answer would pass.
+        val fraction = fractionValue(rhs.trim())
+        val results = percentValues + listOfNotNull(fraction) + standaloneNumbers(rhs, lineHasEquals = true) +
             steps.drop(resultIndex + 1).flatMap { standaloneNumbers(it, lineHasEquals = '=' in it) }
         if (results.isEmpty()) return true
         return results.any { sameValue(it, answer) }
@@ -451,6 +453,20 @@ object SolverPrompts {
     private val stepNumber = Regex("^\\s*(?:[-•]\\s+)?[*_]*\\d+[.)][*_]*\\s+")
     // A whole right-hand side that is one percentage, with an optional sentence period.
     private val percentResult = Regex("(-?(?:\\d+\\.?\\d*|\\.\\d+))\\s*\\\\?%\\.?")
+
+    private val plainFraction = Regex("(-?\\d+(?:\\.\\d+)?)\\s*/\\s*(\\d+(?:\\.\\d+)?)\\.?")
+    private val latexFraction = Regex("(-?)\\\\[dt]?frac\\{(-?\\d+(?:\\.\\d+)?)\\}\\{(\\d+(?:\\.\\d+)?)\\}\\.?")
+
+    /** The value of [text] if it's one fraction ("1/5", "\frac{1}{5}"), to 34 digits; else null. */
+    private fun fractionValue(text: String): String? {
+        val (numerator, denominator) = plainFraction.matchEntire(text)?.destructured
+            ?.let { (a, b) -> a to b }
+            ?: latexFraction.matchEntire(text)?.destructured?.let { (sign, a, b) -> "$sign$a" to b }
+            ?: return null
+        val n = numerator.removePrefix("--").toBigDecimalOrNull() ?: return null
+        val d = denominator.toBigDecimalOrNull()?.takeIf { it.signum() != 0 } ?: return null
+        return n.divide(d, java.math.MathContext.DECIMAL128).toPlainString()
+    }
 
     private fun standaloneNumbers(text: String, lineHasEquals: Boolean): List<String> =
         numberPattern.findAll(text)
@@ -473,12 +489,8 @@ object SolverPrompts {
             long.setScale(short.scale(), java.math.RoundingMode.DOWN).compareTo(short) == 0
     }
 
-    /**
-     * True if the number at [range] isn't an operand of an operator or LaTeX group. [linePrefix]
-     * is what came before [text] on its line (up to the last '='), where italics may have opened:
-     * "*x = 1/4* (0.25)".
-     */
-    private fun isStandalone(text: String, range: IntRange, lineHasEquals: Boolean, linePrefix: String = ""): Boolean {
+    /** True if the number at [range] isn't an operand of an operator or LaTeX group. */
+    private fun isStandalone(text: String, range: IntRange, lineHasEquals: Boolean): Boolean {
         val before = text.substring(0, range.first).trimEnd().lastOrNull()
         val after = text.substring(range.last + 1).trimStart().firstOrNull()
         if (before != null && before in OPERAND_NEIGHBORS) return false
@@ -499,22 +511,15 @@ object SolverPrompts {
             val beforeParen = head.trimEnd().lastOrNull()
             // An opener earlier on the line too: "2* (3)" multiplies.
             val lineHead = head.substringAfterLast('\n')
-            // Before the last '=' only a mark glued to text on one side counts: "*x = …" opened
-            // italics; "2*x", "3*4" and "2 * x" multiplied, and "* 2x" is a list bullet.
-            val prefixMarks = if ('\n' in head) 0 else italicMark.findAll(linePrefix.replace("**", "")).count()
             val italicCloser = beforeParen == '*' && head.length > head.trimEnd().length &&
                 head.trimEnd().dropLast(1).lastOrNull()?.isWhitespace() == false &&
-                (prefixMarks + lineHead.replace("**", "").count { it == '*' }) % 2 == 0
+                lineHead.replace("**", "").count { it == '*' } % 2 == 0
             if (beforeParen != null && beforeParen in "+-*/^×÷·" && !italicCloser) return false
         }
         // Digits glued to letters are identifiers or units without a space, not answers ("x2").
         if (before != null && before.isLetter() && range.first > 0 && !text[range.first - 1].isWhitespace()) return false
         return true
     }
-
-    // A "*" that opens italics ("*x": a space or nothing before, text after) or closes them
-    // ("x*": text before, then a space, the end or punctuation).
-    private val italicMark = Regex("(?<!\\S)\\*(?=[^\\s*])|(?<=[^\\s*])\\*(?![\\w(*])")
 
     /**
      * "The answer is 42!": a '!' that ends a sentence of prose is punctuation, not a factorial.

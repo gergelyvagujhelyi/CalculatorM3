@@ -44,9 +44,6 @@ class AnswerParsingDeviceTest {
         )) {
             assertEquals(raw, "42", usable(raw))
         }
-        assertEquals("0.25", SolverPrompts.extractAnswer("*x = 1/4* (0.25)"))
-        assertEquals("", SolverPrompts.extractAnswer("2*x = 3* (4)"))
-        assertEquals("", SolverPrompts.extractAnswer("2 * x = 3* (4)"))
     }
 
     @Test
@@ -55,5 +52,7 @@ class AnswerParsingDeviceTest {
         assertEquals("", usable("$working\nAnswer: 3"))
         assertEquals("20", usable("$working\nAnswer: 20"))
         assertEquals("0.75", usable("Problem: p\n1. 3/4 = 75%\nAnswer: 0.75"))
+        assertEquals("", usable("Problem: p\n1. 1 ÷ 5 = \\frac{1}{5}\n2. Convert.\nAnswer: 0.5"))
+        assertEquals("0.2", usable("Problem: p\n1. 1 ÷ 5 = 1/5\n2. Convert.\nAnswer: 0.2"))
     }
 }
