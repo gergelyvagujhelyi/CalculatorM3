@@ -178,20 +178,22 @@ class ParseStepsTest {
     }
 
     @Test
-    fun `a single comma group could be a decimal comma, so it isn't offered for Use`() {
-        // 1,500 is 1500 in English but 1.5 with a decimal comma; Use mustn't guess.
-        val solved = parse("Problem: 3 ÷ 2\n1. 3 ÷ 2 = 1,500\nAnswer: 1,500")!!
+    fun `a single comma group is read as English, like the camera path reads it`() {
+        // 1,500 could be 1.5 with a decimal comma, but the model answers in English, and the
+        // button shows the value it inserts ("Use 1500").
+        val solved = parse("Problem: 1000 + 500\n1. 1000 + 500 = 1,500\nAnswer: 1,500")!!
         assertEquals("1,500", solved.answer)
-        assertEquals("", solved.usableAnswer)
-        assertEquals("", parse("Problem: 1000 + 234\nAnswer: **1,234**")!!.usableAnswer)
+        assertEquals("1500", solved.usableAnswer)
+        assertEquals(SolverPrompts.extractAnswer("1,500"), solved.usableAnswer)
+        assertEquals("1234", parse("Problem: 1000 + 234\nAnswer: **1,234**")!!.usableAnswer)
     }
 
     @Test
-    fun `European separators and a dash-signed comma group aren't offered for Use`() {
+    fun `European separators aren't offered for Use, a dash-signed comma group is`() {
         // 1.234,567 is 1234.567 in Europe; read as English it would become 1.234567.
         assertEquals("", parse("Problem: 1000 + 234.567\n1. 1000 + 234,567 = 1.234,567\nAnswer: 1.234,567")!!.usableAnswer)
-        // –1,500 (en dash) may be −1.5 as much as −1500.
-        assertEquals("", parse("Problem: 3 ÷ 2, negated\nAnswer: –1,500")!!.usableAnswer)
+        // An en dash is a minus, and the comma group is read as English.
+        assertEquals("-1500", parse("Problem: 500 − 2000\nAnswer: –1,500")!!.usableAnswer)
     }
 
     @Test
@@ -208,12 +210,12 @@ class ParseStepsTest {
     }
 
     @Test
-    fun `an unclosed bold label doesn't eat a power, and a comma group before × 10^n isn't offered`() {
+    fun `an unclosed bold label doesn't eat a power, and a comma group before × 10^n is read as English`() {
         val power = parse("Problem: 2 to the 10th\n**Answer: 2**10")!!
         assertEquals("2**10", power.answer)
         assertEquals("", power.usableAnswer)
-        // 1,500 × 10^3 is 1,500,000 in English but 1500 with a decimal comma.
-        assertEquals("", parse("Problem: big\nAnswer: 1,500 × 10^3")!!.usableAnswer)
+        // 1,500 × 10^3 is 1,500,000 in English.
+        assertEquals("1500E3", parse("Problem: big\nAnswer: 1,500 × 10^3")!!.usableAnswer)
         assertEquals("1234567", parse("Problem: 1000000 + 234567\n1. 1000000 + 234567 = 1,234,567\nAnswer: 1,234,567")!!.usableAnswer)
     }
 
