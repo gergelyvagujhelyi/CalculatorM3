@@ -60,7 +60,10 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -449,6 +452,7 @@ private fun PortraitLayout(
             inlineHistoryList = if (showInlineHistory) viewModel.historyList else emptyList(),
             onHistoryEntryClick = { entry -> viewModel.loadHistoryEntry(entry) },
             formatHistoryResult = viewModel::formatForDisplay,
+            refusedKeys = viewModel.refusedKeys,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
@@ -537,6 +541,7 @@ private fun LandscapeLayout(
                 inlineHistoryList = if (viewModel.historyList.isNotEmpty()) viewModel.historyList else emptyList(),
                 onHistoryEntryClick = { entry -> viewModel.loadHistoryEntry(entry) },
                 formatHistoryResult = viewModel::formatForDisplay,
+                refusedKeys = viewModel.refusedKeys,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
@@ -704,9 +709,29 @@ fun DisplaySection(
     onHistoryEntryClick: (HistoryEntry) -> Unit = {},
     // History stores full-precision results; fit them to the screen only when drawn.
     formatHistoryResult: (String) -> String = { it },
+    // A refused key (#154) shakes the expression and gives a "reject" haptic, so the key
+    // doesn't just look broken.
+    refusedKeys: Flow<Unit> = emptyFlow(),
     modifier: Modifier = Modifier
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val shake = remember { Animatable(0f) }
+    LaunchedEffect(refusedKeys) {
+        refusedKeys.collectLatest {
+            haptic.performHapticFeedback(HapticFeedbackType.Reject)
+            val d = with(density) { 6.dp.toPx() }
+            shake.animateTo(0f, keyframes {
+                durationMillis = 300
+                d at 50
+                -d at 100
+                d * 0.6f at 150
+                -d * 0.6f at 200
+                d * 0.3f at 250
+            })
+        }
+    }
 
     val formatted = formatExpression(displayExpression)
     // When E notation is active, display differs from raw expression —
@@ -828,7 +853,11 @@ fun DisplaySection(
                 alpha > 0.5f
             } else false
 
-            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer { translationX = shake.value }
+            ) {
                 val rawText = formatted.ifEmpty { "0" }
                 val maxWidthPx = constraints.maxWidth
 
