@@ -206,7 +206,8 @@ object SolverPrompts {
         // A list bullet before the label ("* Answer: …") isn't emphasis.
         val emphasis = label.replace(listBullet, "")
         for (mark in listOf("**", "__")) {
-            val closer = if (emphasis.split(mark).size % 2 == 0) labelClosers.getValue(mark).find(answer) else null
+            val opened = emphasis.split(mark).size % 2 == 0
+            val closer = if (opened) labelClosers.getValue(mark).find(answer) else null
             val inner = answer.removeSurrounding(mark)
             val odd = answer.split(mark).size % 2 == 0
             answer = when {
@@ -217,6 +218,12 @@ object SolverPrompts {
                 // first mark that ends a word (not a power: "**Answer: 2**10"; in "**Answer: 1/4**
                 // or **0.25**" the one after 1/4).
                 closer != null -> answer.removeRange(closer.range).trim()
+                // Glued to a bracket ("**Answer: 17**(12 + 5)", #157), the label's closer would
+                // read as a power, but with the bold left open. Markdown closes its bold, so it's
+                // the closer, before an aside: "17 (12 + 5)". Only when it's the one mark left;
+                // before a digit or a sign ("2**10", "2**-1") it stays, as 210 or 2-1 would mislead.
+                opened && answer.split(mark).size == 2 && bracketCloser.getValue(mark).containsMatchIn(answer) ->
+                    answer.replace(bracketCloser.getValue(mark), " ").trim()
                 odd && answer.endsWith(mark) -> answer.removeSuffix(mark).trim()
                 odd && answer.startsWith(mark) -> answer.removePrefix(mark).trim()
                 else -> answer
@@ -270,6 +277,11 @@ object SolverPrompts {
      */
     private val labelClosers = listOf("**", "__", "*", "_").associateWith { mark ->
         Regex("(?<=\\S)" + Regex.escape(mark) + "(?=\$|[^\\w*_(+\\-−{]|\\((?![\\d.(+\\-−]))")
+    }
+
+    /** A bold closer glued to the word before it and to an opening bracket after it ("17**("). */
+    private val bracketCloser = listOf("**", "__").associateWith { mark ->
+        Regex("(?<=\\S)" + Regex.escape(mark) + "(?=\\()")
     }
 
     private val answerWrappers = Regex("\\\\boxed\\{([^{}]*)\\}")
@@ -380,7 +392,7 @@ object SolverPrompts {
         val answerLine = lines[answerIndex].trim()
 
         // With an '=', the answer is what follows the last one ("2 + 3 = 5", "x = 17 (12 + 5)").
-        val candidateText = answerLine.substringAfterLast('=')
+        val candidateText = withoutItalicCloser(answerLine, answerLine.substringAfterLast('='))
 
         val standalone = numberPattern.findAll(candidateText)
             .filter { isStandalone(candidateText, it.range, lineHasEquals = '=' in answerLine) }
@@ -393,6 +405,28 @@ object SolverPrompts {
         // final line is checked against the working above it.
         if ('=' in answerLine) return answer
         return if (agreesWithWorking(lines.subList(0, answerIndex), answer)) answer else ""
+    }
+
+    // Italics opened at the start of a line: a "*" glued to a letter or digit. A line can't start
+    // with a multiplication, and "* 2x" is a list bullet.
+    private val italicOpener = Regex("^\\*[^\\s*]")
+    // The one "*" after the "=" that can close it: glued to what's before it, then a space, the end
+    // or punctuation ("1/4* (0.25)", "1/4*.").
+    private val italicCloserAfterEquals = Regex("(?<=\\S)\\*(?=\$|[\\s.,;:!?)])")
+
+    /**
+     * [candidate], the part of [answerLine] after its last '=', without the "*" that closes
+     * italics opened before the '=' (#157): "*x = 1/4* (0.25)" reads like "x = 1/4 (0.25)".
+     * Only when the opener is the line's first character and the only "*" before the '=', and
+     * the closer the only "*" after it: "*x* = 3* (4)", "2 *x = 3* (4)" and "*x = 2*3* (4)"
+     * keep their marks and stay unread, as a multiplication may be among them.
+     */
+    private fun withoutItalicCloser(answerLine: String, candidate: String): String {
+        if ('=' !in answerLine || !italicOpener.containsMatchIn(answerLine)) return candidate
+        if (answerLine.substringBeforeLast('=').count { it == '*' } != 1) return candidate
+        if (candidate.count { it == '*' } != 1) return candidate
+        val closer = italicCloserAfterEquals.find(candidate) ?: return candidate
+        return candidate.replaceRange(closer.range, " ")
     }
 
     /**
