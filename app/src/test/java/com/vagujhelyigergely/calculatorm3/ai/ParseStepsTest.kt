@@ -284,7 +284,21 @@ class ParseStepsTest {
         assertEquals("42—done", parse(p + "**Answer: 42**—done")!!.answer)
         assertEquals("42\"", parse(p + "**Answer: 42**\"")!!.answer)
         assertEquals("2**-1", parse("Problem: a half\n**Answer: 2**-1")!!.answer)
-        assertEquals("2**(3)", parse("Problem: eight\n**Answer: 2**(3)")!!.answer)
+        // Glued to a bracket, the label's "**" is its closer (#157): Markdown closes its bold.
+        assertEquals("2 (3)", parse("Problem: eight\n**Answer: 2**(3)")!!.answer)
+    }
+
+    @Test
+    fun `a bold label closed right before an aside shows without the mark`() {
+        // #157: "17**(12 + 5)" showed a stray "**". It's an aside, so still not offered.
+        val solved = parse("Problem: 12 + 5\n1. 12 + 5 = 17\n**Answer: 17**(12 + 5)")!!
+        assertEquals("17 (12 + 5)", solved.answer)
+        assertEquals("", solved.usableAnswer)
+        assertEquals("17 (12 + 5)", parse("Problem: 12 + 5\n__Answer: 17__(12 + 5)")!!.answer)
+        // With a second "**" after it, that one is the closer, and "**(" stays a possible power.
+        assertEquals("2**(3)", parse("Problem: p\n**Answer: 2**(3)**")!!.answer)
+        // A power with no bold label stays a power.
+        assertEquals("2**(3)", parse("Problem: eight\nAnswer: 2**(3)")!!.answer)
     }
 
     @Test
@@ -359,13 +373,25 @@ class ParseStepsTest {
 
     @Test
     fun `a multiplication before the last equals sign isn't read as italics`() {
-        // "*x = 1/4* (0.25)" isn't offered either (#157): telling an italics mark before the "="
-        // from a multiplication ("2 *x", "a* b") isn't safe.
+        // Only italics opened by a line's first character count (#157, below): a "*" anywhere
+        // else before the "=" may be a multiplication ("2 *x", "a* b").
         for (line in listOf("x = 2* (3)", "2*x = 3* (4)", "Area = 3*4 = 12* (2)", "2 * x = 3* (4)",
-            "* 2x = 3* (4)", "*x* = 3* (4)", "2 *x = 3* (4)", "a* b = 3* (4)", "x* = 3* (4)")) {
+            "* 2x = 3* (4)", "*x* = 3* (4)", "2 *x = 3* (4)", "a* b = 3* (4)", "x* = 3* (4)",
+            "*x = 2 * 3")) {
             assertEquals(line, "", SolverPrompts.extractAnswer(line))
         }
         assertEquals("0.25", SolverPrompts.extractAnswer("*1/4* (0.25)"))
+    }
+
+    @Test
+    fun `italics opened before the equals sign close after it`() {
+        // #157: "*x = 1/4* (0.25)" reads like "x = 1/4 (0.25)".
+        assertEquals("0.25", SolverPrompts.extractAnswer("*x = 1/4* (0.25)"))
+        assertEquals("0.25", SolverPrompts.extractAnswer("*x = 0.25*"))
+        assertEquals("0.25", SolverPrompts.extractAnswer("*x = 0.25*."))
+        // Two numbers after the "=" are a doubt, as without the italics ("x = 3 (4)").
+        assertEquals("", SolverPrompts.extractAnswer("*x = 3* (4)"))
+        assertEquals("", SolverPrompts.extractAnswer("x = 3 (4)"))
     }
 
     @Test
