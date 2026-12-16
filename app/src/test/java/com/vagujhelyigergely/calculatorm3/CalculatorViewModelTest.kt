@@ -216,7 +216,7 @@ class CalculatorViewModelTest {
         tap("5", "÷", "0")
         tapEquals()
         assertResult("Error: divisionByZero")
-        assertExpression("")
+        assertExpression("5÷0") // kept, to be fixed
     }
 
     // ── Result carry-over ───────────────────────────────────────────
@@ -568,7 +568,7 @@ class CalculatorViewModelTest {
         tap("1", "0", "0", "!")
         tapEquals()
         assertResult("Error: invalidOperation")
-        assertExpression("")
+        assertExpression("100!")
     }
 
     @Test
@@ -680,7 +680,7 @@ class CalculatorViewModelTest {
         tap("√")
         tapEquals()
         assertResult("Error: invalidOperation")
-        assertExpression("")
+        assertExpression("√(-4)")
     }
 
     @Test
@@ -1465,6 +1465,9 @@ class CalculatorViewModelTest {
         assertExpression("2(−3)")
         vm.moveCursorTo(2)
         tap("⌫")
+        assertExpression("2×−3)") // the ")" stays (#152)
+        vm.moveCursorTo(5)
+        tap("⌫")
         assertExpression("2×−3")
         tapEquals()
         assertExpression("-6")
@@ -1536,12 +1539,11 @@ class CalculatorViewModelTest {
 
     @Test
     fun errorThenNewExpression() {
-        // 5÷0=Error, then 3+2=5
+        // 5÷0=Error, then AC, 3+2=5
         tap("5", "÷", "0")
         tapEquals()
         assertResult("Error: divisionByZero")
-        assertExpression("")
-        tap("3", "+", "2")
+        tap("AC", "3", "+", "2")
         tapEquals()
         assertExpression("5")
     }
@@ -1724,7 +1726,7 @@ class CalculatorViewModelTest {
         tap("5", "+", "1", "0", "÷", "0")
         tapEquals()
         assertResult("Error: divisionByZero")
-        assertExpression("")
+        assertExpression("5+10÷0")
     }
 
     @Test
@@ -1732,7 +1734,7 @@ class CalculatorViewModelTest {
         tap("0", "÷", "0")
         tapEquals()
         assertResult("Error: divisionByZero")
-        assertExpression("")
+        assertExpression("0÷0")
     }
 
     // ── Cursor insertion and deletion ──────────────────────────────────
@@ -2755,11 +2757,29 @@ class CalculatorViewModelTest {
     }
 
     @Test
-    fun errorThenDigitStartsFresh() {
+    fun afterAnErrorTheExpressionIsEditedNotReplaced() {
+        // Like Google Calculator (#152): the error is shown until the next edit, which edits
+        // what was typed: "5÷0" then 4 is "5÷04".
         tap("5", "÷", "0")
         tapEquals()
+        assertEquals(3, vm.cursorPosition)
         tap("4")
-        assertExpression("4")
+        assertExpression("5÷04")
+        assertResult("1.25")
+        // No history entry for a failed calculation.
+        assertTrue(vm.historyList.isEmpty())
+    }
+
+    @Test
+    fun afterAnErrorTheCursorStaysWhereItWas() {
+        tap("5", "÷", "0", "+", "1")
+        vm.moveCursorTo(3)
+        tapEquals()
+        assertResult("Error: divisionByZero")
+        assertEquals(3, vm.cursorPosition)
+        tap("⌫", "2")
+        assertExpression("5÷2+1")
+        assertResult("3.5")
     }
 
     @Test
@@ -3611,20 +3631,31 @@ class CalculatorViewModelTest {
     }
 
     @Test
-    fun deletingABracketRemovesItsMatchingCloseToo() {
-        // "2(3+4)" → ⌫ after "(" left "2×3+4)", read as 2×3+4 with a stray ")".
-        tap("2", "( )", "3", "+", "4", "( )")
+    fun deletingABracketLeavesItsCloseLikeGoogleCalculator() {
+        // #152: ⌫ after "(" removes only the "(", as in Google Calculator. The stray ")" can't
+        // be evaluated: no preview, and "=" is an error that keeps the expression.
+        tap("2", "×", "( )", "3", "+", "4", "( )")
+        assertExpression("2×(3+4)")
+        vm.moveCursorTo(3)
+        tap("⌫")
+        assertExpression("2×3+4)")
+        assertResult("")
+        tapEquals()
+        assertResult("Error: invalidOperation")
+        assertExpression("2×3+4)")
+        assertTrue(vm.historyList.isEmpty())
+        // A product stays a product: "2(3+4)" → "2×3+4)", not "23+4)".
+        tap("AC", "2", "( )", "3", "+", "4", "( )")
         assertExpression("2(3+4)")
         vm.moveCursorTo(2)
         tap("⌫")
-        assertExpression("2×3+4")
+        assertExpression("2×3+4)")
         assertEquals(1, vm.cursorPosition) // where the "(" was, as for "(2)3" → "(2|×3"
-        // What followed the ")" stays a product.
-        tap("AC", "2", "( )", "3", "( )", "4")
-        assertExpression("2(3)4")
-        vm.moveCursorTo(2)
+        // Deleting the stray ")" too makes it readable again.
+        vm.moveCursorTo(6)
         tap("⌫")
-        assertExpression("2×3×4")
+        assertExpression("2×3+4")
+        assertResult("10")
         // An unclosed "(" has no ")" to remove.
         tap("AC", "( )", "2", "×", "( )", "3", "( )")
         assertExpression("(2×(3)")
@@ -3717,7 +3748,7 @@ class CalculatorViewModelTest {
         vm.setExpressionFromScan("2(-3)")
         vm.moveCursorTo(2)
         tap("⌫")
-        assertExpression("2×-3")
+        assertExpression("2×-3)")
         // A minus after π was already a subtraction, and stays one.
         vm.setExpressionFromScan("2π-3")
         vm.moveCursorTo(2)

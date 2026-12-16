@@ -52,11 +52,14 @@ class CalculatorUiTest {
         assertTrue("expected display to start with '$prefix' but was '$shown'", shown.startsWith(prefix))
     }
 
-    /** The preview / error line shows the localized error [messageRes], and the expression is cleared. */
-    private fun errorShows(@StringRes messageRes: Int) {
+    /**
+     * The preview / error line shows the localized error [messageRes], and the expression stays
+     * as [expression], to be fixed, as in Google Calculator (#152).
+     */
+    private fun errorShows(@StringRes messageRes: Int, expression: String) {
         val message = InstrumentationRegistry.getInstrumentation().targetContext.getString(messageRes)
         composeTestRule.onNodeWithTag(CalculatorTestTags.PREVIEW).assertTextEquals(message)
-        displayShows("0")
+        displayShows(expression)
     }
 
     // ── Keypad and display formatting ─────────────────────────────────────
@@ -201,14 +204,14 @@ class CalculatorUiTest {
     fun divisionByZero() {
         launch()
         tap("5", "÷", "0", "=")
-        errorShows(R.string.error_division_by_zero)
+        errorShows(R.string.error_division_by_zero, "5 ÷ 0")
     }
 
     @Test
     fun sqrtOfNegativeReturnsInvalidOperation() {
         launch()
         tap("4", "+/−", "√", "=")
-        errorShows(R.string.error_invalid_operation)
+        errorShows(R.string.error_invalid_operation, "√(-4)")
     }
 
     @Test
@@ -216,15 +219,19 @@ class CalculatorUiTest {
         launch()
         // 9^9999 overflows Double → Error: overflow
         tap("9", "^", "9", "9", "9", "9", "=")
-        errorShows(R.string.error_overflow)
+        errorShows(R.string.error_overflow, "9^9,999")
     }
 
     @Test
     fun newExpressionAfterDivisionByZero() {
         launch()
         tap("5", "÷", "0", "=")
-        errorShows(R.string.error_division_by_zero)
-        tap("3", "+", "2", "=")
+        errorShows(R.string.error_division_by_zero, "5 ÷ 0")
+        // The next key edits what's there: "5÷0" + 4 is 5 ÷ 04.
+        tap("4")
+        displayShows("5 ÷ 04")
+        composeTestRule.onNodeWithTag(CalculatorTestTags.PREVIEW).assertTextEquals("= 1.25")
+        tap("AC", "3", "+", "2", "=")
         displayShows("5")
     }
 
