@@ -3388,7 +3388,8 @@ class CalculatorViewModelTest {
         // e is stored to 62 digits; e × 10^61 mustn't print those digits as if they were exact.
         tap("e", "×", "1", "0", "^", "6", "1")
         tapEquals()
-        assertExpression("27182818284590452353602874713526620000000000000000000000000000")
+        // Rounded to 34 digits, so E notation rather than zeros that look exact (#155).
+        assertExpression("2.718281828459045235360287471352662E+61")
     }
 
     @Test
@@ -4013,5 +4014,82 @@ class CalculatorViewModelTest {
         assertResult("2")
         tapEquals()
         assertExpression("2")
+    }
+
+    // ── Rounded results past 34 digits (#155) ───────────────────────
+
+    @Test
+    fun aRoundedWholeResultPast34DigitsIsShownInENotation() {
+        // Exact: 1329227995784915872903807060280344576. Written out, "…0345000" looked exact.
+        assertEquals("1.329227995784915872903807060280345E+36", evalScan("2^120"))
+        assertEquals("1.428571428571428571428571428571429E+39", evalScan("10^40÷7"))
+        assertTrue(evalScan("40!").endsWith("E+47"))
+    }
+
+    @Test
+    fun aFractionRoundedIntoItsWholePartIsShownInENotation() {
+        // 142857142857142857142857142857142.857…, rounded to 30 digits.
+        assertEquals("1.42857142857142857142857142857E+32", evalScan("10^33÷7"))
+    }
+
+    @Test
+    fun exactLongResultsAreStillWrittenOut() {
+        assertEquals("1" + "0".repeat(40), evalScan("10^40"))
+        assertEquals("1267650600228229401496703205376", evalScan("2^100"))
+        assertEquals("3" + "0".repeat(40), evalScan("3×10^40"))
+        assertEquals("1" + "0".repeat(38), evalScan("99999999999999999999999999999999999999+1"))
+        assertEquals("1" + "0".repeat(40), evalScan("√(10^80)"))
+        // A rounded step earlier on doesn't make a short whole result look rounded.
+        assertEquals("300000", evalScan("10^40÷7−10^40÷7+300000"))
+    }
+
+    @Test
+    fun aRoundedResultInENotationStaysSoWhenRecalledAndEdited() {
+        evalScan("2^120")
+        assertExpression("1.329227995784915872903807060280345E+36")
+        assertEquals("1.329227995784915872903807060280345E+36", vm.historyList[0].result)
+        tap("AC")
+        vm.loadHistoryEntry(vm.historyList[0])
+        assertExpression("1.329227995784915872903807060280345E+36")
+        // Continuing from it: still only 34 digits known, so no "…0345001" or "…0690000".
+        tap("+", "1")
+        tapEquals()
+        assertExpression("1.329227995784915872903807060280345E+36")
+        tap("×", "2")
+        tapEquals()
+        assertExpression("2.65845599156983174580761412056069E+36")
+    }
+
+    // ── Refused keys (#154) ─────────────────────────────────────────
+
+    @Test
+    fun aRefusedKeyIsReported() {
+        // ⌫ on the operator of "1.5×2.5" would leave "1.52.5".
+        vm.setExpressionFromScan("1.5×2.5")
+        vm.moveCursorTo(4)
+        assertEquals(false, vm.onButtonPress("⌫"))
+        assertExpression("1.5×2.5")
+        // π next to a decimal point.
+        vm.setExpressionFromScan("2.")
+        assertEquals(false, vm.onButtonPress("π"))
+        // An operator inside a number in E notation.
+        vm.setExpressionFromScan("1.5E3")
+        vm.moveCursorTo(3)
+        assertEquals(false, vm.onButtonPress("×"))
+    }
+
+    @Test
+    fun keysThatHaveNothingToDoAreNotReportedAsRefused() {
+        assertEquals(true, vm.onButtonPress("⌫")) // empty display
+        assertEquals(true, vm.onButtonPress("%"))
+        assertEquals(true, vm.onButtonPress("AC"))
+        assertEquals(true, vm.onButtonPress("="))
+        tap("5", "+")
+        assertEquals(true, vm.onButtonPress("+")) // typed over the same operator
+        assertEquals(true, vm.onButtonPress("3"))
+        assertEquals(true, vm.onButtonPress("="))
+        assertEquals(true, vm.onButtonPress("="))
+        vm.moveCursorTo(0)
+        assertEquals(true, vm.onButtonPress("⌫")) // nothing before the cursor
     }
 }

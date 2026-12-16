@@ -16,6 +16,10 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import android.os.Build
@@ -384,6 +388,8 @@ class CalculatorViewModel(
         /** Keys that still work inside a number in E notation (see [insideENotation]). */
         private val E_NOTATION_SAFE_LABELS = setOf("0", "1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "⌫", "=", "AC", "+/−")
 
+        private val OPERATOR_LABELS = setOf("+", "−", "×", "÷")
+
         /** Keys that begin a new entry when pressed right after "=" (see [justEvaluated]). */
         private val NEW_ENTRY_LABELS = setOf("0", "1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "π", "e", "( )", "ln", "log", "sin", "cos", "tan")
 
@@ -573,10 +579,14 @@ class CalculatorViewModel(
     fun loadHistoryEntry(entry: HistoryEntry) {
         // History holds the full result, in scientific form when long (and display-rounded
         // E notation in entries saved by older versions); expand to plain for safe editing,
-        // unless that would exceed the result range (then keep the compact form).
+        // unless that would exceed the result range (then keep the compact form). A rounded
+        // result past 34 digits (#155: "1.329…0345E+36" for 2^120) stays in E notation, as "="
+        // gave it, so its zeros don't look exact; a digit times a power of ten (1E+999) is
+        // exact and is written out.
         val plain = try {
             val value = BigDecimal(entry.result)
-            if (plainLength(value) <= MAX_RESULT_PLAIN_LENGTH) value.toPlainString() else entry.result
+            if (plainLength(value) <= MAX_RESULT_PLAIN_LENGTH && !isRoundedENotation(value)) value.toPlainString()
+            else entry.result
         } catch (_: Exception) {
             entry.result
         }
@@ -597,7 +607,33 @@ class CalculatorViewModel(
         saveHistoryToDisk()
     }
 
-    fun onButtonPress(label: String) {
+    private val _refusedKeys = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /**
+     * Emits when a key press is refused (#154), so the screen can tell the user instead of the
+     * key looking broken: ⌫ that would merge "1.5×2.5" into "1.52.5", an operator inside
+     * "1.5|E3", π next to a decimal point, a digit past the length limit.
+     */
+    val refusedKeys: SharedFlow<Unit> = _refusedKeys.asSharedFlow()
+
+    /**
+     * Handles a key. Returns false when the key was refused: it changed neither the expression
+     * nor the cursor although there was something it could have acted on. Not a refusal: AC and
+     * "=", any key on an empty display, ⌫ at the start, and an operator typed over the same one.
+     */
+    fun onButtonPress(label: String): Boolean {
+        val expressionBefore = expression
+        val cursorBefore = cursorPosition
+        applyKey(label)
+        val refused = expression == expressionBefore && cursorPosition == cursorBefore &&
+            label != "AC" && label != "=" && expressionBefore.isNotEmpty() &&
+            !(label == "⌫" && cursorBefore == 0) &&
+            !(label in OPERATOR_LABELS && expressionBefore.getOrNull(cursorBefore - 1)?.toString() == label)
+        if (refused) _refusedKeys.tryEmit(Unit)
+        return !refused
+    }
+
+    private fun applyKey(label: String) {
         if (justEvaluated && label != "=") {
             justEvaluated = false
             if (label in NEW_ENTRY_LABELS) {
@@ -1260,18 +1296,31 @@ class CalculatorViewModel(
                 .replace(reBeforeLParen, "$1*(")
 
             approximate = false
+            rounded = false
             val result = evaluateExpression(sanitized)
 
             val stripped = result.stripTrailingZeros()
             // Integers keep all digits; fractions round to RESULT_PRECISION significant digits,
             // or to 15 when a factorial of a fraction (good to about 15) went into the result.
             val precision = if (approximate) APPROXIMATE_PRECISION else RESULT_PRECISION
-            val printable = if (stripped.scale() <= 0 && !approximate) stripped
+            val integer = stripped.scale() <= 0 && !approximate
+            val printable = if (integer) stripped
                 else result.round(precision).stripTrailingZeros()
             // Measure before expanding: a compact value like 1E+998001 would otherwise become a
             // megabyte-long string (and hang the UI) on its way to the display.
             if (plainLength(printable) > MAX_RESULT_PLAIN_LENGTH) {
                 throw ArithmeticException(RANGE_LIMIT_MESSAGE)
+            }
+            // Rounded to fewer digits than its whole part has (#155): written out, the digits at
+            // the end would look exact (2^120 as 1329…0345000 for 1329…0344576), so it's shown
+            // in E notation instead, 1.329…0345E+36. A fraction rounded into its whole part
+            // (10^33÷7) always is. A whole number is when a step rounded (or it continues from
+            // such an answer) and it has more than DECIMAL128's 34 digits, unless it's one digit
+            // then zeros: 10^40, and 10^40÷7×7, are still written out.
+            if (!integer && printable.scale() < 0) return printable.toString()
+            if (integer && rounded && wholeDigits(printable) > MC.precision) {
+                val kept = printable.round(MC).stripTrailingZeros()
+                if (kept.precision() > 1) return kept.toString()
             }
             if (printable.scale() <= 0) printable.toBigInteger().toString()
             else printable.toPlainString()
@@ -1420,7 +1469,11 @@ class CalculatorViewModel(
         val stack = ArrayDeque<SVal>()
         for (token in tokens) {
             when (token) {
-                is Token.Num -> stack.addLast(SVal(token.value))
+                is Token.Num -> {
+                    // An answer given in E notation because it was rounded is still rounded.
+                    if (isRoundedENotation(token.value)) rounded = true
+                    stack.addLast(SVal(token.value))
+                }
                 is Token.Op -> {
                     if (stack.size < 2) throw ArithmeticException("Insufficient operands")
                     val b = stack.removeLast()
@@ -1429,14 +1482,14 @@ class CalculatorViewModel(
                         // + and − are exact (bounded by checkedExactAdd) so a small term survives
                         // cancellation of large ones: 10^100 + 1 − 10^100 = 1. The percent
                         // product itself is still rounded to DECIMAL128, as before.
-                        '+' -> if (b.pct) checkedExactAdd(a.v, a.v.multiply(b.v, MC))
+                        '+' -> if (b.pct) checkedExactAdd(a.v, rounding { a.v.multiply(b.v, it) })
                                else checkedExactAdd(a.v, b.v)
-                        '-' -> if (b.pct) checkedExactAdd(a.v, a.v.multiply(b.v, MC).negate())
+                        '-' -> if (b.pct) checkedExactAdd(a.v, rounding { a.v.multiply(b.v, it) }.negate())
                                else checkedExactAdd(a.v, b.v.negate())
-                        '*' -> a.v.multiply(b.v, MC)
+                        '*' -> rounding { a.v.multiply(b.v, it) }
                         '/' -> {
                             if (b.v.compareTo(BigDecimal.ZERO) == 0) throw ArithmeticException("Division by zero")
-                            a.v.divide(b.v, MC)
+                            rounding { a.v.divide(b.v, it) }
                         }
                         '^' -> {
                             val bExact = try { b.v.intValueExact() } catch (_: ArithmeticException) { null }
@@ -1445,8 +1498,8 @@ class CalculatorViewModel(
                                 // DECIMAL128), so 10^-1000 is 1E-1000 rather than a Double underflow to 0.
                                 if (bExact < 0 && a.v.signum() == 0) throw ArithmeticException("Division by zero")
                                 try {
-                                    if (bExact >= 0) a.v.pow(bExact, MC)
-                                    else BigDecimal.ONE.divide(a.v.pow(-bExact, MC), MC)
+                                    if (bExact >= 0) rounding { a.v.pow(bExact, it) }
+                                    else rounding { BigDecimal.ONE.divide(a.v.pow(-bExact, it), it) }
                                 } catch (_: ArithmeticException) {
                                     // Exponent of the result overflows BigDecimal's scale range.
                                     throw ArithmeticException(RANGE_LIMIT_MESSAGE)
@@ -1471,13 +1524,18 @@ class CalculatorViewModel(
                     when (token.op) {
                         '√' -> {
                             if (a.v < BigDecimal.ZERO) throw ArithmeticException("Negative sqrt")
-                            stack.addLast(SVal(bigSqrt(a.v)))
+                            val root = bigSqrt(a.v)
+                            if (root.multiply(root).compareTo(a.v) != 0) rounded = true
+                            stack.addLast(SVal(root))
                         }
-                        'L' -> stack.addLast(SVal(bigLn(a.v)))
-                        'S' -> stack.addLast(SVal(trig(a.v, 'S')))
-                        'C' -> stack.addLast(SVal(trig(a.v, 'C')))
-                        'T' -> stack.addLast(SVal(trig(a.v, 'T')))
-                        'G' -> stack.addLast(SVal(bigLog10(a.v)))
+                        'L', 'S', 'C', 'T', 'G' -> {
+                            rounded = true
+                            stack.addLast(SVal(when (token.op) {
+                                'L' -> bigLn(a.v)
+                                'G' -> bigLog10(a.v)
+                                else -> trig(a.v, token.op)
+                            }))
+                        }
                         '!' -> {
                             val intVal = try { a.v.intValueExact() } catch (_: ArithmeticException) { null }
                             stack.addLast(SVal(when {
@@ -1490,7 +1548,7 @@ class CalculatorViewModel(
                         }
                         '%' -> {
                             // Divide by 100, flag as percent for consumer-style + and -
-                            stack.addLast(SVal(a.v.divide(HUNDRED, MC), pct = true))
+                            stack.addLast(SVal(rounding { a.v.divide(HUNDRED, it) }, pct = true))
                         }
                         else -> throw ArithmeticException("Unknown operator")
                     }
@@ -1522,7 +1580,7 @@ class CalculatorViewModel(
             b.precision() + (targetScale - b.scale())
         )
         // Too far apart to add exactly (1 + 10^-5000): the rounded sum is the displayed answer anyway.
-        if (alignedDigits > MAX_EXACT_DIGITS) return a.add(b, MC)
+        if (alignedDigits > MAX_EXACT_DIGITS) return rounding { a.add(b, it) }
         return a.add(b)
     }
 
@@ -1583,6 +1641,7 @@ class CalculatorViewModel(
             if (exponent.signum() < 0) throw ArithmeticException("Division by zero")
             return BigDecimal.ZERO
         }
+        rounded = true // through Double: about 16 digits at most
         val dBase = base.toDouble()
         val dExponent = exponent.toDouble()
         val dResult = Math.pow(dBase, dExponent)
@@ -1623,6 +1682,37 @@ class CalculatorViewModel(
 
     /** Set while evaluating when a factorial of a fraction was used: the result is good to 15 digits. */
     private var approximate = false
+
+    /**
+     * Set while evaluating when a step dropped digits (DECIMAL128 rounding, a √, ln, log or trig,
+     * a power through Double), so a long whole result's zeros at the end may not be exact (#155).
+     */
+    private var rounded = false
+
+    private val MC_EXACT = MathContext(MC.precision, RoundingMode.UNNECESSARY)
+
+    /** Digits before the point: 3 for 123.45, 37 for 1.329E+36. */
+    private fun wholeDigits(value: BigDecimal): Int = value.precision() - value.scale()
+
+    /**
+     * [value] has the form "=" gives a rounded whole result in (#155): more than 34 digits,
+     * ending in zeros that stand for unknown ones, 1.329…0345E+36. One digit then zeros
+     * (1E+999) is a power of ten times a digit, exact, and doesn't count.
+     */
+    private fun isRoundedENotation(value: BigDecimal): Boolean =
+        value.scale() < 0 && value.precision() > 1 && wholeDigits(value) > MC.precision
+
+    /**
+     * [op] to DECIMAL128 ([MC]). It's tried first without rounding, which throws when digits
+     * would be lost; then [rounded] is set and it's done again, rounded.
+     */
+    private inline fun rounding(op: (MathContext) -> BigDecimal): BigDecimal =
+        try {
+            op(MC_EXACT)
+        } catch (_: ArithmeticException) {
+            rounded = true
+            op(MC)
+        }
 
     private fun gamma(z: Double): Double {
         if (z < 0.5) return Math.PI / (Math.sin(Math.PI * z) * gamma(1.0 - z))
@@ -1684,7 +1774,7 @@ class CalculatorViewModel(
      */
     private fun factorial(n: Long): BigDecimal {
         var result = BigDecimal.ONE
-        for (i in 2..n) result = result.multiply(BigDecimal(i), MC)
+        for (i in 2..n) result = rounding { result.multiply(BigDecimal(i), it) }
         return result
     }
 }
