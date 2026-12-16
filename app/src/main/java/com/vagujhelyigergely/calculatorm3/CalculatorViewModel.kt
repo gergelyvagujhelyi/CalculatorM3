@@ -716,13 +716,8 @@ class CalculatorViewModel(
                                 expression = expression.removeRange(cursorPosition, end)
                             }
                             deleteAtCursor()
-                            // A plain "(" takes its ")" with it: "2(3+4)" → "2×3+4", not "2×3+4)".
-                            // What followed the ")" stays a product ("2(3)4" → "2×3×4").
-                            val close = if (deleted == '(') findMatchingClose(expression, cursorPosition - 1) else null // scans from the cursor
-                            if (close != null) {
-                                expression = expression.removeRange(close, close + 1)
-                                if (close > cursorPosition) repairJoin(close)
-                            }
+                            // A plain "(" goes alone, as in Google Calculator (#152): "2×(3+4)" →
+                            // "2×3+4)", whose stray ")" can't be evaluated, rather than a silent 2×3+4.
                             if (deleted == '(') keepSignedFactor(cursorPosition)
                             // A bracket, π, e, "!" or "%" between two numbers multiplied them: keep
                             // that product ("(2)3" → "(2×3", not 23). An operator's numbers just join.
@@ -751,27 +746,32 @@ class CalculatorViewModel(
                 if (expression.isNotEmpty()) {
                     // Strip leading/trailing operators that lack an operand and close any open
                     // brackets (as the preview does)
-                    expression = closeBrackets(stripDanglingOperators(expression))
-                    if (expression.isEmpty()) {
+                    val evaluable = closeBrackets(stripDanglingOperators(expression))
+                    if (evaluable.isEmpty()) {
+                        expression = ""
                         cursorPosition = 0
                         return
                     }
-                    cursorPosition = expression.length
-                    val res = evaluate(expression)
-                    history = "$expression ="
-                    if (!res.startsWith("Error")) {
-                        // Store the full result; it is formatted for the screen only when drawn,
-                        // so recalling it gives back the same value at any screen width.
-                        _historyList.add(0, HistoryEntry(expression, compactForHistory(res)))
-                        if (_historyList.size > MAX_HISTORY_SIZE) {
-                            _historyList.removeRange(MAX_HISTORY_SIZE, _historyList.size)
-                        }
-                        saveHistoryToDisk()
+                    val res = evaluate(evaluable)
+                    if (res.startsWith("Error")) {
+                        // Like Google Calculator (#152): what was typed stays, cursor and all, so
+                        // it can be fixed; the error shows below it until the next edit.
+                        result = res
+                        return
                     }
+                    expression = evaluable
+                    history = "$expression ="
+                    // Store the full result; it is formatted for the screen only when drawn,
+                    // so recalling it gives back the same value at any screen width.
+                    _historyList.add(0, HistoryEntry(expression, compactForHistory(res)))
+                    if (_historyList.size > MAX_HISTORY_SIZE) {
+                        _historyList.removeRange(MAX_HISTORY_SIZE, _historyList.size)
+                    }
+                    saveHistoryToDisk()
                     result = res
-                    expression = if (res.startsWith("Error")) "" else res
+                    expression = res
                     cursorPosition = expression.length
-                    justEvaluated = expression.isNotEmpty()
+                    justEvaluated = true
                     answerAllowance = expression.length
                 }
             }
@@ -1451,7 +1451,10 @@ class CalculatorViewModel(
                     while (stack.isNotEmpty() && stack.last() !is Token.LParen) {
                         output.add(stack.removeLast())
                     }
-                    if (stack.isNotEmpty()) stack.removeLast()
+                    // A ")" with no "(" ("2×3+4)", left by ⌫ on the "("): which part it closed is
+                    // unknown, so like Google Calculator it isn't evaluated (#152).
+                    if (stack.isEmpty()) throw ArithmeticException("Unmatched bracket")
+                    stack.removeLast()
                     if (stack.isNotEmpty() && stack.last() is Token.UnaryOp) {
                         output.add(stack.removeLast())
                     }

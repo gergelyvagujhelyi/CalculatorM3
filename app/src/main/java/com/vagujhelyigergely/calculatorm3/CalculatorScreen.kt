@@ -949,7 +949,12 @@ fun DisplaySection(
                     text = displayText,
                     fontSize = currentFontSize.sp,
                     fontWeight = FontWeight.Light,
-                    color = if (expression.isEmpty()) colorScheme.outlineVariant else colorScheme.onSurface,
+                    // After "=" fails, the kept expression is red until it's edited (#152).
+                    color = when {
+                        expression.isEmpty() -> colorScheme.outlineVariant
+                        result.startsWith("Error") -> colorScheme.error
+                        else -> colorScheme.onSurface
+                    },
                     textAlign = TextAlign.End,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -1023,7 +1028,7 @@ fun DisplaySection(
                     }
                 } else "= ${formatResultNumber(result)}",
                 style = MaterialTheme.typography.headlineSmall,
-                color = colorScheme.primary.copy(alpha = 0.65f),
+                color = if (result.startsWith("Error")) colorScheme.error else colorScheme.primary.copy(alpha = 0.65f),
                 fontWeight = FontWeight.Medium,
                 textAlign = TextAlign.End,
                 maxLines = 1,
