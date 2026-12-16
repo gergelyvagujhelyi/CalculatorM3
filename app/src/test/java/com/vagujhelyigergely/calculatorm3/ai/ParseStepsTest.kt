@@ -404,4 +404,39 @@ class ParseStepsTest {
         assertEquals("0.2", parse("Problem: p\n1. 1 ÷ 5 = \$\\frac{1}{5}\$\nAnswer: 0.2")!!.usableAnswer)
         assertEquals("-0.5", parse("Problem: p\n1. -1 ÷ 2 = -1/2\nAnswer: -0.5")!!.usableAnswer)
     }
+
+    @Test
+    fun `a percentage answer is offered as its number`() {
+        // #133, point 5: "by what percent" — 20 is what goes into the calculator.
+        val p = "Problem: 50 to 60, by what percent?\n1. 60 − 50 = 10\n2. 10 ÷ 50 × 100 = 20%\n"
+        assertEquals("20", parse(p + "Answer: 20%")!!.usableAnswer)
+        assertEquals("20", parse(p + "Answer: 20\\%")!!.usableAnswer)
+        assertEquals("20", parse(p + "Answer: **20 %**")!!.usableAnswer)
+        assertEquals("20%", parse(p + "Answer: 20%")!!.answer) // shown as written
+        // It must still agree with the working.
+        assertEquals("", parse(p + "Answer: 25%")!!.usableAnswer)
+        // Working that gives the fraction agrees too, as 20 is read from "= 20%" only.
+        assertEquals("0.2", parse("Problem: p\n1. 1 ÷ 5 = 0.2 = 20%\nAnswer: 0.2")!!.usableAnswer)
+        // Not a percentage of something.
+        assertEquals("", parse(p + "Answer: 20% of 50")!!.usableAnswer)
+    }
+
+    @Test
+    fun `a reply that corrects itself isn't offered`() {
+        // #133, point 8: after "Wait, let's re-read…" the answer (360) was still wrong.
+        val p = "Problem: p\n1. 4 × 90 = 360\n"
+        assertEquals("360", parse(p + "Answer: 360")!!.usableAnswer)
+        for (turn in listOf("Wait, let's re-read the problem.", "**Wait.** The total is 400.",
+            "Hold on, that's not right.", "2. Let me recalculate: 4 × 100 = 400", "I made a mistake above.",
+            "Let's reconsider the units.", "Wait a moment — 400.")) {
+            val solved = parse(p + turn + "\nAnswer: 360")!!
+            assertEquals(turn, "", solved.usableAnswer)
+            assertEquals(turn, "360", solved.answer) // still shown
+        }
+        // A step about waiting, or a check of the result, is no correction.
+        assertEquals("15", parse("Problem: p\n1. Wait time = 5 × 3 = 15\nAnswer: 15")!!.usableAnswer)
+        assertEquals("360", parse(p + "2. Let me check: 90 × 4 = 360\nAnswer: 360")!!.usableAnswer)
+        // The problem may say it: that's the user's text.
+        assertEquals("6", parse("Problem: Ann re-read 2 books 3 times each. How many reads?\n1. 2 × 3 = 6\nAnswer: 6")!!.usableAnswer)
+    }
 }

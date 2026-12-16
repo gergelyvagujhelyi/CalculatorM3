@@ -250,7 +250,13 @@ object SolverPrompts {
             ?.takeIf { it.isNotEmpty() } ?: typed.trim()
         val stepLines = lines.subList((problemIndex ?: -1) + 1, answerIndex)
         val steps = stepLines.joinToString("\n").trim()
-        return SolvedSteps(problem, steps, answer, usableAnswer(stepLines, answer))
+        // A reply that corrects itself ("Wait, let's re-read the problem…") is shown, but its
+        // answer isn't offered (#133, point 8): on a Note 9 the answer after such a turn was
+        // still wrong (360 for 400), and the working before it no longer checks it.
+        // The problem line is the user's text, not the model's ("Ann re-read the book…").
+        val selfCorrected = lines.filterIndexed { i, _ -> i != problemIndex }.any { selfCorrection.containsMatchIn(it) }
+        val usable = if (selfCorrected) "" else usableAnswer(stepLines, answer)
+        return SolvedSteps(problem, steps, answer, usable)
     }
 
     // A "**" glued on both sides to a number or a bracket that opens one ("2**10", "2**(3)"). It's
@@ -268,6 +274,17 @@ object SolverPrompts {
         val opened = text.substring(lineStart, match.range.first).split("**").size - 1
         if (opened % 2 == 1 && text.getOrNull(match.range.last + 1) == '(') match.value else "^"
     }
+
+    // The model second-guessing itself: a line that starts "Wait," or "Hold on…" (with the
+    // punctuation, so a step about "Wait time" isn't one), or that goes back to the problem or a
+    // mistake ("let's re-read", "I made a mistake", "let me recalculate"). Not "let me check":
+    // that's usually a verification of a right answer.
+    private val selfCorrection = Regex(
+        "^[\\s#*_>\\-•\\d.)]*(?:wait(?:\\s+a\\s+(?:moment|minute|second))?|hold on)\\s*[,.!:…—–-]|" +
+            "\\bre-?read\\b|\\bmade (?:a|an) (?:mistake|error)\\b|" +
+            "\\b(?:let me|let's|let us) (?:re-?calculate|reconsider|redo|start over)\\b",
+        RegexOption.IGNORE_CASE
+    )
 
     private val listBullet = Regex("^\\s*[*_•-]\\s+")
 
@@ -299,10 +316,18 @@ object SolverPrompts {
         // that is a number on its own is the answer. Two such ("4 or 5") are a doubt, not an answer.
         // Italics before a sentence period ("*42*.") are left for Markdown like bold ("**42**."),
         // but the number inside is still the answer.
-        val options = bare.split(alternatives).map { withoutItalics(it.trim().removeSuffix(".").trim()) }
+        // A percentage ("20%", "20\\%") is offered as its number (#133, point 5): for "by what
+        // percent" that's what goes into the calculator. It must still agree with the working,
+        // which reads "= 20%" as 20.
+        val options = bare.split(alternatives).map {
+            withoutItalics(it.trim().removeSuffix(".").trim()).replace(percentAnswer, "$1")
+        }
         val candidate = options.filter(::isWholeNumber).singleOrNull() ?: return ""
         return extractAnswer((working + candidate).joinToString("\n"))
     }
+
+    // A whole answer that is a number and a percent sign, also LaTeX's "\\%" or with a space.
+    private val percentAnswer = Regex("^(-?(?:\\d[\\d,]*\\.?\\d*|\\.\\d+))\\s*\\\\?%$")
 
     /** [text] without single "*" or "_" around all of it ("*42*" → "42"; "**42**" and "*2*3*" stay). */
     private fun withoutItalics(text: String): String {
