@@ -266,9 +266,16 @@ fun CameraScanScreen(
                 Log.i("CameraScanScreen", "background ON_STOP -> stopInference")
                 viewModel.stopInference()
             }
+            // Back in front within the grace period: keep the model that's still loaded.
+            if (event == Lifecycle.Event.ON_START) viewModel.cancelPendingRelease()
         }
         lifecycleActivity?.lifecycle?.addObserver(observer)
-        onDispose { lifecycleActivity?.lifecycle?.removeObserver(observer) }
+        onDispose {
+            lifecycleActivity?.lifecycle?.removeObserver(observer)
+            // The AI window closed (or a rotation recreates it, whose ON_START above keeps the
+            // model): free a model kept warm once the grace period is over.
+            viewModel.releaseAfterGrace()
+        }
     }
 
     Dialog(
