@@ -1226,8 +1226,11 @@ class ScanViewModel(
      * and return to the capture screen with no error. The engine is released by onPhotoCaptured's
      * finally (same as a normal scan), so the next photo reloads it lazily. Safe to call when
      * nothing is running — used by both the Stop button and dialog dismiss.
+     *
+     * [leaving]: the app goes to the background or the window closes, so a model kept warm is
+     * freed after the grace period. The Stop button passes false: the user is still here.
      */
-    fun stopInference() {
+    fun stopInference(leaving: Boolean = true) {
         // Order matters: interrupt native generation first (it ignores coroutine cancellation),
         // then cancel the coroutine so it unwinds cleanly via its CancellationException guards.
         solver.cancel()
@@ -1246,7 +1249,7 @@ class ScanViewModel(
         stopFollowUp()
         // Write, Type and Gallery wait out a grace period first, so a quick trip out of the app
         // (or into the photo picker) finds the model still loaded. The camera frees it at once.
-        if (keepsModelWarm) releaseAfterGrace()
+        if (keepsModelWarm) { if (leaving) releaseAfterGrace() }
         else if (inferenceJob?.isActive != true) releaseAll()
     }
 

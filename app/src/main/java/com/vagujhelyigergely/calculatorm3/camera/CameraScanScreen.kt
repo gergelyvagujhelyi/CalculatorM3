@@ -376,7 +376,7 @@ fun CameraScanScreen(
                                 fromText = viewModel.entry == AiEntry.TYPE || viewModel.entry == AiEntry.WRITE,
                                 partialRaw = state.partialRaw,
                                 translating = state.translating,
-                                onStop = { viewModel.stopInference() },
+                                onStop = { viewModel.stopInference(leaving = false) },
                                 onDismiss = onDismiss
                             )
                             is ScanUiState.Success -> if (state.steps != null) StepsSuccessContent(

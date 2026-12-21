@@ -640,6 +640,24 @@ class AiEntryRoutingTest {
     }
 
     @Test
+    fun theStopButtonKeepsTheModelWhileTheUserIsStillHere() {
+        val solver = FakeSolver(textGate = CompletableDeferred())
+        solver.loadGate.complete(Unit)
+        val vm = open(AiEntry.TYPE, solver)
+        waitFor("the Type screen") { vm.uiState is ScanUiState.Typing }
+        vm.backgroundGraceMs = 100
+        solveTyped(vm, "6 × 7")
+        waitFor("solving") { solver.solvedTexts.size == 1 }
+        instrumentation.runOnMainSync { vm.stopInference(leaving = false) }
+        waitFor("back on the Type screen") { vm.uiState is ScanUiState.Typing }
+        Thread.sleep(500)
+        assertTrue("kept for the next problem", solver.isModelLoaded)
+        // Closing the window still frees it.
+        instrumentation.runOnMainSync { vm.onWindowClosed() }
+        waitFor("the engine freed") { !solver.isModelLoaded }
+    }
+
+    @Test
     fun theCameraOpensOnlyOnceTheWarmModelIsFreed() {
         val solver = FakeSolver()
         val vm = answered(solver)
