@@ -355,7 +355,7 @@ fun CalculatorScreen(
             // Stop any in-flight inference before closing — the ViewModel is Activity-scoped, so
             // without this the scan coroutine would keep generating in the background after dismiss.
             onDismiss = {
-                scanViewModel.stopInference()
+                scanViewModel.onWindowClosed()
                 aiEntry = null
                 aiRerunId = null
                 aiAnswerId = null

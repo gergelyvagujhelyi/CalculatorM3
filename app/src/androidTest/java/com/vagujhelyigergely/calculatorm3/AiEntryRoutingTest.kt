@@ -18,6 +18,8 @@ import com.vagujhelyigergely.calculatorm3.camera.InkStroke
 import com.vagujhelyigergely.calculatorm3.camera.ScanUiState
 import com.vagujhelyigergely.calculatorm3.camera.ScanViewModel
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -58,7 +60,14 @@ class AiEntryRoutingTest {
         @Volatile var followUpGate: CompletableDeferred<Unit>? = null
         override val isModelLoaded get() = loaded
         override val activeBackend = "fake"
-        override suspend fun loadModel(modelPath: String) { loadGate.await(); loads++; loaded = true }
+        /** Like the real engine: a cancelled load still runs to its end. */
+        @Volatile var uninterruptibleLoad = false
+        @Volatile var loadStarted = false
+        override suspend fun loadModel(modelPath: String) {
+            loadStarted = true
+            if (uninterruptibleLoad) withContext(NonCancellable) { loadGate.await(); loads++; loaded = true }
+            else { loadGate.await(); loads++; loaded = true }
+        }
         override suspend fun followUpStreaming(
             message: String, onToken: suspend (partialRaw: String) -> Unit
         ): Result<RecognitionResult> {
@@ -89,7 +98,9 @@ class AiEntryRoutingTest {
             textGate?.await()
             return Result.success(RecognitionResult(textReply, ""))
         }
-        override suspend fun release() { loaded = false }
+        /** Holds release() open until completed, if set. */
+        @Volatile var releaseGate: CompletableDeferred<Unit>? = null
+        override suspend fun release() { releaseGate?.await(); loaded = false }
     }
 
     /**
@@ -560,7 +571,7 @@ class AiEntryRoutingTest {
     }
 
     @Test
-    fun onlyTwoQuestionsAreAllowedAndTheModelIsFreedAfterTheSecond() {
+    fun onlyTwoQuestionsAreAllowedAndTheModelStaysLoadedAfterTheSecond() {
         val solver = FakeSolver()
         val vm = answered(solver)
         vm.ask("Why?")
@@ -570,9 +581,9 @@ class AiEntryRoutingTest {
         // The second question carried the first one and its reply.
         assertTrue(solver.followUpMessages[1].contains("Earlier question: Why?"))
         assertEquals(0, vm.followUpsLeft)
-        waitFor("the engine freed") { !solver.isModelLoaded }
         vm.ask("A third?")
         Thread.sleep(300)
+        assertTrue("kept loaded for the next problem", solver.isModelLoaded)
         assertEquals("no third question", 2, solver.followUpMessages.size)
     }
 
@@ -580,7 +591,8 @@ class AiEntryRoutingTest {
     fun aQuestionAfterTheModelWasFreedReloadsItFirst() {
         val solver = FakeSolver()
         val vm = answered(solver)
-        // The app went to the background (or the window closed): the engine is freed.
+        // The app went to the background (or the window closed): freed after the grace period.
+        vm.backgroundGraceMs = 100
         instrumentation.runOnMainSync { vm.stopInference() }
         waitFor("the engine freed") { !solver.isModelLoaded }
         assertTrue("still on the answer", vm.uiState is ScanUiState.Success)
@@ -603,14 +615,95 @@ class AiEntryRoutingTest {
     }
 
     @Test
-    fun leavingTheAnswerFreesTheModel() {
+    fun leavingTheAnswerKeepsTheModelForTheNextProblem() {
         val solver = FakeSolver()
         val vm = answered(solver)
         Thread.sleep(200)
         assertTrue(solver.isModelLoaded)
         instrumentation.runOnMainSync { vm.editTypedProblem() }
-        waitFor("the engine freed") { !solver.isModelLoaded }
         assertEquals(null, vm.currentAnswer)
+        solveTyped(vm, "6 × 7")
+        waitFor("the second answer") { solver.solvedTexts.size == 2 && vm.uiState is ScanUiState.Success }
+        assertTrue(solver.isModelLoaded)
+        assertEquals("not loaded again", 1, solver.loads)
+    }
+
+    @Test
+    fun comingBackWithinTheGracePeriodKeepsTheModel() {
+        val solver = FakeSolver()
+        val vm = answered(solver)
+        vm.backgroundGraceMs = 500
+        instrumentation.runOnMainSync { vm.stopInference() }
+        instrumentation.runOnMainSync { vm.cancelPendingRelease() }
+        Thread.sleep(1_000)
+        assertTrue(solver.isModelLoaded)
+    }
+
+    @Test
+    fun theStopButtonKeepsTheModelWhileTheUserIsStillHere() {
+        val solver = FakeSolver(textGate = CompletableDeferred())
+        solver.loadGate.complete(Unit)
+        val vm = open(AiEntry.TYPE, solver)
+        waitFor("the Type screen") { vm.uiState is ScanUiState.Typing }
+        vm.backgroundGraceMs = 100
+        solveTyped(vm, "6 × 7")
+        waitFor("solving") { solver.solvedTexts.size == 1 }
+        instrumentation.runOnMainSync { vm.stopInference(leaving = false) }
+        waitFor("back on the Type screen") { vm.uiState is ScanUiState.Typing }
+        Thread.sleep(500)
+        assertTrue("kept for the next problem", solver.isModelLoaded)
+        // Closing the window still frees it.
+        instrumentation.runOnMainSync { vm.onWindowClosed() }
+        waitFor("the engine freed") { !solver.isModelLoaded }
+    }
+
+    @Test
+    fun theCameraOpensOnlyOnceTheWarmModelIsFreed() {
+        val solver = FakeSolver()
+        val vm = answered(solver)
+        val gate = CompletableDeferred<Unit>()
+        solver.releaseGate = gate
+        instrumentation.runOnMainSync { vm.onWindowClosed() }
+        instrumentation.runOnMainSync { vm.initialize(AiEntry.CAMERA) }
+        Thread.sleep(500)
+        assertTrue("the model is still loaded", solver.isModelLoaded)
+        assertEquals("the camera must wait", ScanUiState.Idle, vm.uiState)
+        gate.complete(Unit)
+        waitFor("the capture state") { vm.uiState is ScanUiState.Capturing }
+        assertEquals(ScanUiState.Capturing(autoLaunch = true), vm.uiState)
+        assertTrue("freed before the camera opened", !solver.isModelLoaded)
+    }
+
+    @Test
+    fun closingTheWindowWhileTheCameraWaitsDoesNotOpenIt() {
+        val solver = FakeSolver()
+        val vm = answered(solver)
+        val gate = CompletableDeferred<Unit>()
+        solver.releaseGate = gate
+        instrumentation.runOnMainSync { vm.initialize(AiEntry.CAMERA) }
+        waitFor("the wait") { vm.uiState is ScanUiState.Idle }
+        instrumentation.runOnMainSync { vm.onWindowClosed() }
+        gate.complete(Unit)
+        waitFor("the engine freed") { !solver.isModelLoaded }
+        Thread.sleep(300)
+        assertEquals(ScanUiState.Idle, vm.uiState)
+    }
+
+    @Test
+    fun theCameraWaitsForAStoppedSolveStillLoadingTheModel() {
+        val solver = FakeSolver().apply { uninterruptibleLoad = true }
+        val vm = open(AiEntry.TYPE, solver)
+        waitFor("the Type screen") { vm.uiState is ScanUiState.Typing }
+        solveTyped(vm, "6 × 7")
+        waitFor("the load") { solver.loadStarted }
+        instrumentation.runOnMainSync { vm.onWindowClosed() }
+        instrumentation.runOnMainSync { vm.initialize(AiEntry.CAMERA) }
+        Thread.sleep(500)
+        assertEquals("the camera must wait", ScanUiState.Idle, vm.uiState)
+        solver.loadGate.complete(Unit)
+        waitFor("the capture state") { vm.uiState is ScanUiState.Capturing }
+        assertEquals(1, solver.loads)
+        assertTrue("freed before the camera opened", !solver.isModelLoaded)
     }
 
     @Test

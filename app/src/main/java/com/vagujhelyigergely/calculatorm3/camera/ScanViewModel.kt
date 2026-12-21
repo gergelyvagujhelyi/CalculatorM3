@@ -336,8 +336,9 @@ class ScanViewModel(
                         android.util.Log.w("ScanViewModel", "Couldn't save the follow-up", e)
                     }
                 }
-                // That was the last allowed question: nothing left to keep the engine for.
-                if (!takesQuestions(updated)) releaseAll()
+                // That was the last allowed question: nothing left to keep the engine for,
+                // unless the window keeps it warm for the next problem ([keepsModelWarm]).
+                if (!takesQuestions(updated) && !keepsModelWarm) releaseAll()
             } catch (e: kotlinx.coroutines.CancellationException) {
                 if (followUp !is FollowUpUi.Failed) followUp = FollowUpUi.Idle
                 throw e
@@ -353,15 +354,26 @@ class ScanViewModel(
         if (followUp !is FollowUpUi.Failed) followUp = FollowUpUi.Idle
     }
 
-    /** Leave the answer on screen: end any question and free the engine it was keeping. */
+    /**
+     * Leave the answer on screen: end any question and free the engine it was keeping, unless
+     * the window keeps it warm ([keepsModelWarm]): the next solve then starts without a reload.
+     */
     private fun leaveAnswer() {
         stopFollowUp()
         followUp = FollowUpUi.Idle
         if (currentAnswer != null) {
             currentAnswer = null
-            releaseAll()
+            if (!keepsModelWarm) releaseAll()
         }
     }
+
+    /**
+     * Whether the engine may stay loaded between solves (issue #168). Only the system camera is
+     * heavy enough to get the app killed while a multi-GB model is resident (the reason the
+     * engine is freed after each scan), so Write, Type and Gallery keep it for the next problem.
+     */
+    private val keepsModelWarm: Boolean
+        get() = entry != AiEntry.CAMERA
 
     /**
      * Solve the current answer's input again, as a new answer with its own questions (offered
@@ -628,6 +640,8 @@ class ScanViewModel(
     private var downloadObserver: Job? = null
     private var inferenceJob: Job? = null
     private var preparationJob: Job? = null
+    /** The setup started by [initialize]; opening the window again or closing it ends it. */
+    private var initializeJob: Job? = null
     /** The background release started by [releaseAll]; the next load must wait for it. */
     private var releaseJob: Job? = null
 
@@ -677,8 +691,11 @@ class ScanViewModel(
         /** A saved answer to open as it was, to ask about it (Ask about this, in AI history). */
         answerId: String? = null,
     ) {
+        initializeJob?.cancel()
         this.entry = entry
         leaveAnswer()
+        // Opened for the camera: the model must not stay resident while it launches.
+        if (!keepsModelWarm && solver.isModelLoaded) releaseAll()
         if (!resumed && answerId != null) {
             val saved = aiHistory.find { it.id == answerId }
             if (saved != null) {
@@ -694,7 +711,7 @@ class ScanViewModel(
         // A preparation started earlier is still running (the window was closed and reopened):
         // keep showing it rather than starting a second one. It ends at the new entry's screen.
         if (preparationJob?.isActive == true) return
-        viewModelScope.launch {
+        initializeJob = viewModelScope.launch {
             // Re-attach to a download already running in the background (e.g. started
             // before the app was backgrounded) instead of showing the idle UI.
             val current = modelManager.downloadWorkInfoFlow().first()
@@ -722,10 +739,25 @@ class ScanViewModel(
                 prepareModel(selected, isUpdate = true)
                 return@launch
             }
+            if (!keepsModelWarm) awaitModelFreed()
             // Don't load the model yet — open the camera/picker (or settings). The model is
             // loaded lazily in onPhotoCaptured, once a photo exists.
             showReady(autoLaunch = autoLaunchAllowed)
         }
+    }
+
+    /**
+     * Wait until a model kept warm by the previous window (Write, Type or Gallery) is really
+     * gone: [releaseAll] only starts the release, and the camera must not open before it ends.
+     */
+    private suspend fun awaitModelFreed() {
+        // A stopped solve may still be inside its model load, which can't be interrupted; its
+        // finally then starts the release. A solve that wasn't stopped isn't waited for.
+        val stopped = inferenceJob?.takeIf { it.isCancelled && !it.isCompleted }
+        if (stopped == null && releaseJob?.isActive != true) return
+        uiState = ScanUiState.Idle // not the previous window's screen
+        stopped?.join()
+        releaseJob?.join()
     }
 
     /**
@@ -769,6 +801,7 @@ class ScanViewModel(
     private suspend fun ensureModelLoaded(model: AiModel, showLoading: Boolean = true): Boolean {
         // The previous scan's release may still be running. Let it finish first; otherwise it
         // takes the solver lock after this load and closes the engine this scan is about to use.
+        cancelPendingRelease()
         releaseJob?.join()
         val budget = budgetFor(model)
         if (solver.isModelLoaded && loadedModelId == model.id && loadedBudget == budget) return true
@@ -1181,7 +1214,8 @@ class ScanViewModel(
                 // photo. An answer that can take questions keeps it until the user leaves it
                 // ([leaveAnswer]), the app goes to the background ([stopInference]) or the last
                 // question is answered.
-                if (!keepModel) releaseAll()
+                // Write, Type and Gallery keep it loaded for the next problem ([keepsModelWarm]).
+                if (!keepModel && !keepsModelWarm) releaseAll()
                 cleanup(input)
             }
         }
@@ -1192,8 +1226,11 @@ class ScanViewModel(
      * and return to the capture screen with no error. The engine is released by onPhotoCaptured's
      * finally (same as a normal scan), so the next photo reloads it lazily. Safe to call when
      * nothing is running — used by both the Stop button and dialog dismiss.
+     *
+     * [leaving]: the app goes to the background or the window closes, so a model kept warm is
+     * freed after the grace period. The Stop button passes false: the user is still here.
      */
-    fun stopInference() {
+    fun stopInference(leaving: Boolean = true) {
         // Order matters: interrupt native generation first (it ignores coroutine cancellation),
         // then cancel the coroutine so it unwinds cleanly via its CancellationException guards.
         solver.cancel()
@@ -1210,7 +1247,10 @@ class ScanViewModel(
         // Closing the window or leaving the app also ends a question and frees the engine an
         // answer was keeping; a later question reloads it. (A running solve frees it itself.)
         stopFollowUp()
-        if (inferenceJob?.isActive != true) releaseAll()
+        // Write, Type and Gallery wait out a grace period first, so a quick trip out of the app
+        // (or into the photo picker) finds the model still loaded. The camera frees it at once.
+        if (keepsModelWarm) { if (leaving) releaseAfterGrace() }
+        else if (inferenceJob?.isActive != true) releaseAll()
     }
 
     /**
@@ -1362,7 +1402,39 @@ class ScanViewModel(
         releaseAll()
     }
 
+    /** The user closed the window: stop its work, and don't open the camera after the fact. */
+    fun onWindowClosed() {
+        initializeJob?.cancel()
+        stopInference()
+    }
+
+    /** Tests only: a shorter [BACKGROUND_GRACE_MS]. */
+    internal var backgroundGraceMs = BACKGROUND_GRACE_MS
+
+    /** A [releaseAll] waiting out [BACKGROUND_GRACE_MS]; see [releaseAfterGrace]. */
+    private var idleReleaseJob: Job? = null
+
+    /**
+     * [releaseAll] after [BACKGROUND_GRACE_MS], unless the model is needed again first
+     * ([cancelPendingRelease]). Used when the app goes to the background or the window closes.
+     */
+    fun releaseAfterGrace() {
+        idleReleaseJob?.cancel()
+        idleReleaseJob = viewModelScope.launch {
+            kotlinx.coroutines.delay(backgroundGraceMs)
+            idleReleaseJob = null
+            releaseAll()
+        }
+    }
+
+    /** The app is back in front, or a solve needs the model: drop a scheduled release. */
+    fun cancelPendingRelease() {
+        idleReleaseJob?.cancel()
+        idleReleaseJob = null
+    }
+
     fun releaseAll() {
+        cancelPendingRelease()
         // Invalidate the cache marker so the next scan reloads if the engine is gone.
         loadedModelId = null
         // Launch on IO to avoid blocking the main thread — release() acquires
@@ -1389,5 +1461,11 @@ class ScanViewModel(
 
         /** Min gap between streaming UI updates so per-token recomposition can't throttle decode. */
         private const val UI_UPDATE_THROTTLE_MS = 50L
+
+        /**
+         * How long a model kept warm stays loaded after the app goes to the background or the
+         * window closes (Write, Type and Gallery only), so a quick switch away and back keeps it.
+         */
+        private const val BACKGROUND_GRACE_MS = 60_000L
     }
 }
