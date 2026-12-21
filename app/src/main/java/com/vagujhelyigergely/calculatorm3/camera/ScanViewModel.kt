@@ -640,6 +640,8 @@ class ScanViewModel(
     private var downloadObserver: Job? = null
     private var inferenceJob: Job? = null
     private var preparationJob: Job? = null
+    /** The setup started by [initialize]; opening the window again or closing it ends it. */
+    private var initializeJob: Job? = null
     /** The background release started by [releaseAll]; the next load must wait for it. */
     private var releaseJob: Job? = null
 
@@ -689,6 +691,7 @@ class ScanViewModel(
         /** A saved answer to open as it was, to ask about it (Ask about this, in AI history). */
         answerId: String? = null,
     ) {
+        initializeJob?.cancel()
         this.entry = entry
         leaveAnswer()
         // Opened for the camera: the model must not stay resident while it launches.
@@ -708,7 +711,7 @@ class ScanViewModel(
         // A preparation started earlier is still running (the window was closed and reopened):
         // keep showing it rather than starting a second one. It ends at the new entry's screen.
         if (preparationJob?.isActive == true) return
-        viewModelScope.launch {
+        initializeJob = viewModelScope.launch {
             // Re-attach to a download already running in the background (e.g. started
             // before the app was backgrounded) instead of showing the idle UI.
             val current = modelManager.downloadWorkInfoFlow().first()
@@ -736,10 +739,25 @@ class ScanViewModel(
                 prepareModel(selected, isUpdate = true)
                 return@launch
             }
+            if (!keepsModelWarm) awaitModelFreed()
             // Don't load the model yet — open the camera/picker (or settings). The model is
             // loaded lazily in onPhotoCaptured, once a photo exists.
             showReady(autoLaunch = autoLaunchAllowed)
         }
+    }
+
+    /**
+     * Wait until a model kept warm by the previous window (Write, Type or Gallery) is really
+     * gone: [releaseAll] only starts the release, and the camera must not open before it ends.
+     */
+    private suspend fun awaitModelFreed() {
+        // A stopped solve may still be inside its model load, which can't be interrupted; its
+        // finally then starts the release. A solve that wasn't stopped isn't waited for.
+        val stopped = inferenceJob?.takeIf { it.isCancelled && !it.isCompleted }
+        if (stopped == null && releaseJob?.isActive != true) return
+        uiState = ScanUiState.Idle // not the previous window's screen
+        stopped?.join()
+        releaseJob?.join()
     }
 
     /**
@@ -1381,6 +1399,15 @@ class ScanViewModel(
         releaseAll()
     }
 
+    /** The user closed the window: stop its work, and don't open the camera after the fact. */
+    fun onWindowClosed() {
+        initializeJob?.cancel()
+        stopInference()
+    }
+
+    /** Tests only: a shorter [BACKGROUND_GRACE_MS]. */
+    internal var backgroundGraceMs = BACKGROUND_GRACE_MS
+
     /** A [releaseAll] waiting out [BACKGROUND_GRACE_MS]; see [releaseAfterGrace]. */
     private var idleReleaseJob: Job? = null
 
@@ -1391,7 +1418,7 @@ class ScanViewModel(
     fun releaseAfterGrace() {
         idleReleaseJob?.cancel()
         idleReleaseJob = viewModelScope.launch {
-            kotlinx.coroutines.delay(BACKGROUND_GRACE_MS)
+            kotlinx.coroutines.delay(backgroundGraceMs)
             idleReleaseJob = null
             releaseAll()
         }
