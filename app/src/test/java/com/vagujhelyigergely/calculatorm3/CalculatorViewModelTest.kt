@@ -4112,6 +4112,33 @@ class CalculatorViewModelTest {
     }
 
     @Test
+    fun aShortNumberInENotationIsExact() {
+        // From an AI answer, not a rounded result: nothing about it is unknown.
+        assertEquals("15000000000000000000000000000001", evalScan("1.5E+31+1"))
+        assertEquals("3978000000000000000000000000000", evalScan("1.989E+30×2"))
+    }
+
+    @Test
+    fun onlyTheUnknownDigitsOfARoundedFractionAreDropped() {
+        val rounded = "1.42857142857142857142857142857E+32" // known down to the thousands
+        // So is the other one: 34 digits are good, not 30.
+        assertEquals(
+            "1.329370852927773015760949917423202E+36",
+            evalScan("1.329227995784915872903807060280345E+36+$rounded")
+        )
+        // It cancels out, so the rest is exact.
+        assertEquals(
+            "12345678901234567890123456789012",
+            evalScan("$rounded−$rounded+12345678901234567890123456789012")
+        )
+        // ×, ÷ and ^ keep its 30 digits; its sign and brackets change nothing.
+        assertEquals("1.42857142857142857142857142857E+33", evalScan("$rounded×10"))
+        assertEquals("7.14285714285714285714285714285E+31", evalScan("$rounded÷2"))
+        assertEquals("1.42857142857142857142857142857E+32", evalScan("$rounded^1"))
+        assertEquals("-1.42857142857142857142857142857E+32", evalScan("−($rounded+1)"))
+    }
+
+    @Test
     fun aRecalledResultIsTheOneEqualsGave() {
         // 25.5! is good to 15 digits; the others are rounded to 30 or 34, or exact.
         for (input in listOf("25.5!", "10^31÷7", "10^33÷7", "10^34÷7", "−10^33÷7", "2^120", "2^100", "10^33", "3×10^40", "1÷7")) {
