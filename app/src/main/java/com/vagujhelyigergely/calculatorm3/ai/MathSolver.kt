@@ -318,16 +318,29 @@ object SolverPrompts {
         // but the number inside is still the answer.
         // A percentage ("20%", "20\\%") is offered as its number (#133, point 5): for "by what
         // percent" that's what goes into the calculator. It must still agree with the working,
-        // which reads "= 20%" as 20.
-        val options = bare.split(alternatives).map {
-            withoutItalics(it.trim().removeSuffix(".").trim()).replace(percentAnswer, "$1")
-        }
-        val candidate = options.filter(::isWholeNumber).singleOrNull() ?: return ""
+        // which reads "= 20%" as 20. Next to its own value ("50% or 0.5") the value is offered;
+        // next to another number ("20% or 0.5") it's a doubt.
+        val options = bare.split(alternatives).map { withoutItalics(it.trim().removeSuffix(".").trim()) }
+        val numbers = options.filter(::isWholeNumber)
+        val percentages = options.filter(percentAnswer::matches).map { it.replace(percentAnswer, "$1") }
+            .filter(::isWholeNumber)
+        val candidate = when {
+            numbers.isEmpty() -> percentages.singleOrNull()
+            percentages.all { isPercentageOf(it, numbers.first()) } -> numbers.singleOrNull()
+            else -> null
+        } ?: return ""
         return extractAnswer((working + candidate).joinToString("\n"))
     }
 
     // A whole answer that is a number and a percent sign, also LaTeX's "\\%" or with a space.
     private val percentAnswer = Regex("^(-?(?:\\d[\\d,]*\\.?\\d*|\\.\\d+))\\s*\\\\?%$")
+
+    /** [percentage]% is [number], written as its value (50% and 0.5) or as its number (50% and 50). */
+    private fun isPercentageOf(percentage: String, number: String): Boolean {
+        val p = extractAnswer(percentage).toBigDecimalOrNull() ?: return false
+        val n = extractAnswer(number).toBigDecimalOrNull() ?: return false
+        return p.compareTo(n) == 0 || p.movePointLeft(2).compareTo(n) == 0
+    }
 
     /** [text] without single "*" or "_" around all of it ("*42*" → "42"; "**42**" and "*2*3*" stay). */
     private fun withoutItalics(text: String): String {

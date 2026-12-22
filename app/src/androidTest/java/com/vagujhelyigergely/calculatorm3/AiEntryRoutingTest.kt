@@ -74,6 +74,7 @@ class AiEntryRoutingTest {
             followUpMessages += message
             onToken("Because")
             followUpGate?.await()
+            followUpFailure?.let { followUpFailure = null; return Result.failure(it) }
             return Result.success(RecognitionResult("Because 6 × 7 = 42. (reply ${followUpMessages.size})", ""))
         }
         override suspend fun solveFromImageStreaming(
@@ -88,6 +89,7 @@ class AiEntryRoutingTest {
             solvedTexts += problem
             onToken("Problem:")
             textGate?.await()
+            textFailure?.let { textFailure = null; return Result.failure(it) }
             return Result.success(RecognitionResult(textReply, ""))
         }
         override suspend fun solveFromImageStepsStreaming(
@@ -98,6 +100,9 @@ class AiEntryRoutingTest {
             textGate?.await()
             return Result.success(RecognitionResult(textReply, ""))
         }
+        /** The next typed solve, or the next question, fails with this. */
+        @Volatile var textFailure: Throwable? = null
+        @Volatile var followUpFailure: Throwable? = null
         /** Holds release() open until completed, if set. */
         @Volatile var releaseGate: CompletableDeferred<Unit>? = null
         override suspend fun release() { releaseGate?.await(); loaded = false }
@@ -672,6 +677,64 @@ class AiEntryRoutingTest {
         waitFor("the capture state") { vm.uiState is ScanUiState.Capturing }
         assertEquals(ScanUiState.Capturing(autoLaunch = true), vm.uiState)
         assertTrue("freed before the camera opened", !solver.isModelLoaded)
+    }
+
+    @Test
+    fun rotatingWhileTheCameraWaitsStillOpensIt() {
+        val solver = FakeSolver()
+        val vm = answered(solver)
+        val gate = CompletableDeferred<Unit>()
+        solver.releaseGate = gate
+        instrumentation.runOnMainSync { vm.initialize(AiEntry.CAMERA) }
+        waitFor("the wait") { vm.uiState is ScanUiState.Idle }
+        // A rotation recreates the screen, which resumes a window it finds in Idle.
+        instrumentation.runOnMainSync { vm.initialize(AiEntry.CAMERA, resumed = true) }
+        gate.complete(Unit)
+        waitFor("the capture state") { vm.uiState is ScanUiState.Capturing }
+        assertEquals(ScanUiState.Capturing(autoLaunch = true), vm.uiState)
+    }
+
+    @Test
+    fun rotatingWhileTheCameraWaitsKeepsSolveAgain() {
+        val solver = FakeSolver()
+        val vm = answered(solver)
+        waitFor("one entry") { vm.aiHistory.size == 1 }
+        val id = vm.aiHistory.single().id
+        val gate = CompletableDeferred<Unit>()
+        solver.releaseGate = gate
+        instrumentation.runOnMainSync { vm.initialize(AiEntry.CAMERA, rerunId = id) }
+        waitFor("the wait") { vm.uiState is ScanUiState.Idle }
+        instrumentation.runOnMainSync { vm.initialize(AiEntry.CAMERA, resumed = true) }
+        gate.complete(Unit)
+        waitFor("the second solve saved") { vm.aiHistory.size == 2 }
+        assertEquals(2, solver.solvedTexts.size)
+    }
+
+    @Test
+    fun afterAFailedSolveRetryLoadsTheModelAgain() {
+        val solver = FakeSolver().apply { textFailure = IllegalStateException("stuck") }
+        solver.loadGate.complete(Unit)
+        val vm = open(AiEntry.TYPE, solver)
+        waitFor("the Type screen") { vm.uiState is ScanUiState.Typing }
+        solveTyped(vm, "6 × 7")
+        waitFor("the error") { vm.uiState is ScanUiState.Error }
+        waitFor("the failed engine freed") { !solver.isModelLoaded }
+        solveTyped(vm, "6 × 7")
+        waitFor("the answer") { vm.uiState is ScanUiState.Success }
+        assertEquals("a fresh engine", 2, solver.loads)
+    }
+
+    @Test
+    fun afterAFailedQuestionTheModelIsLoadedAgain() {
+        val solver = FakeSolver()
+        val vm = answered(solver)
+        solver.followUpFailure = IllegalStateException("stuck")
+        vm.ask("Why?")
+        waitFor("the failure") { vm.followUp is ScanViewModel.FollowUpUi.Failed }
+        waitFor("the failed engine freed") { !solver.isModelLoaded }
+        vm.ask("Why?")
+        waitFor("the reply") { vm.currentAnswer?.followUps?.size == 1 }
+        assertEquals("a fresh engine", 2, solver.loads)
     }
 
     @Test

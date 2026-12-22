@@ -610,7 +610,7 @@ private fun ModelLoadingContent(startTimeMs: Long, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun ProcessingContent(
+internal fun ProcessingContent(
     partialRaw: String,
     onStop: () -> Unit,
     onDismiss: () -> Unit,
@@ -666,6 +666,8 @@ private fun ProcessingContent(
             }
             AiCard(
                 modifier = Modifier
+                    // Measured after Stop, so on a short screen with large text the card gives way.
+                    .weight(1f, fill = false)
                     .fillMaxWidth()
                     .heightIn(max = cardMaxHeight)
                     .aiSharedBounds("answer-card")
