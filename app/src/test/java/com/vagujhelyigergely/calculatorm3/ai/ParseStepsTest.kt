@@ -406,6 +406,16 @@ class ParseStepsTest {
     }
 
     @Test
+    fun `a percentage and its value are one answer, offered as the value`() {
+        val p = "Problem: p\n1. 1 ÷ 2 = 0.5\n"
+        assertEquals("0.5", parse(p + "Answer: 50% or 0.5")!!.usableAnswer)
+        assertEquals("0.5", parse(p + "Answer: 0.5 or 50\\%")!!.usableAnswer)
+        // Different values are a doubt.
+        assertEquals("", parse(p + "Answer: 20% or 0.5")!!.usableAnswer)
+        assertEquals("", parse(p + "Answer: 20% or 50%")!!.usableAnswer)
+    }
+
+    @Test
     fun `a percentage answer is offered as its number`() {
         // #133, point 5: "by what percent" — 20 is what goes into the calculator.
         val p = "Problem: 50 to 60, by what percent?\n1. 60 − 50 = 10\n2. 10 ÷ 50 × 100 = 20%\n"
