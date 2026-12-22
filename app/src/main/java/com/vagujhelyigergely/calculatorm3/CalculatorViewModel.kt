@@ -578,14 +578,13 @@ class CalculatorViewModel(
 
     fun loadHistoryEntry(entry: HistoryEntry) {
         // History holds the full result, in scientific form when long (and display-rounded
-        // E notation in entries saved by older versions); expand to plain for safe editing,
-        // unless that would exceed the result range (then keep the compact form). A rounded
-        // result past 34 digits (#155: "1.329…0345E+36" for 2^120) stays in E notation, as "="
-        // gave it, so its zeros don't look exact; a digit times a power of ten (1E+999) is
-        // exact and is written out.
+        // E notation in entries saved by older versions). A rounded result (#155:
+        // "1.329…0345E+36" for 2^120, "1.42…857E+32" for 10^33÷7) stays in E notation, as "="
+        // gave it, so its zeros don't look exact. A digit times a power of ten (1E+999) is exact
+        // and is written out for easy editing, unless that would exceed the result range.
         val plain = try {
             val value = BigDecimal(entry.result)
-            if (plainLength(value) <= MAX_RESULT_PLAIN_LENGTH && !isRoundedENotation(value)) value.toPlainString()
+            if (plainLength(value) <= MAX_RESULT_PLAIN_LENGTH && !endsInUnknownZeros(value)) value.toPlainString()
             else entry.result
         } catch (_: Exception) {
             entry.result
@@ -1299,6 +1298,7 @@ class CalculatorViewModel(
 
             approximate = false
             rounded = false
+            knownDigits = MC.precision
             val result = evaluateExpression(sanitized)
 
             val stripped = result.stripTrailingZeros()
@@ -1317,11 +1317,12 @@ class CalculatorViewModel(
             // the end would look exact (2^120 as 1329…0345000 for 1329…0344576), so it's shown
             // in E notation instead, 1.329…0345E+36. A fraction rounded into its whole part
             // (10^33÷7) always is. A whole number is when a step rounded (or it continues from
-            // such an answer) and it has more than DECIMAL128's 34 digits, unless it's one digit
-            // then zeros: 10^40, and 10^40÷7×7, are still written out.
+            // such an answer) and it has more digits than are known: DECIMAL128's 34, or 30 when
+            // continuing from a rounded fraction. Not when it's one digit then zeros: 10^40, and
+            // 10^40÷7×7, are still written out.
             if (!integer && printable.scale() < 0) return printable.toString()
-            if (integer && rounded && wholeDigits(printable) > MC.precision) {
-                val kept = printable.round(MC).stripTrailingZeros()
+            if (integer && rounded && wholeDigits(printable) > knownDigits) {
+                val kept = printable.round(MathContext(knownDigits, MC.roundingMode)).stripTrailingZeros()
                 if (kept.precision() > 1) return kept.toString()
             }
             if (printable.scale() <= 0) printable.toBigInteger().toString()
@@ -1476,7 +1477,11 @@ class CalculatorViewModel(
             when (token) {
                 is Token.Num -> {
                     // An answer given in E notation because it was rounded is still rounded.
-                    if (isRoundedENotation(token.value)) rounded = true
+                    if (isRoundedENotation(token.value)) {
+                        rounded = true
+                        // Up to 34 whole digits it was a fraction, rounded to 30 (10^33÷7).
+                        if (wholeDigits(token.value) <= MC.precision) knownDigits = RESULT_PRECISION.precision
+                    }
                     stack.addLast(SVal(token.value))
                 }
                 is Token.Op -> {
@@ -1694,18 +1699,28 @@ class CalculatorViewModel(
      */
     private var rounded = false
 
+    /** How many digits of a [rounded] whole result are known. Reset by [evaluate]. */
+    private var knownDigits = 0
+
     private val MC_EXACT = MathContext(MC.precision, RoundingMode.UNNECESSARY)
 
     /** Digits before the point: 3 for 123.45, 37 for 1.329E+36. */
     private fun wholeDigits(value: BigDecimal): Int = value.precision() - value.scale()
 
     /**
-     * [value] has the form "=" gives a rounded whole result in (#155): more than 34 digits,
-     * ending in zeros that stand for unknown ones, 1.329…0345E+36. One digit then zeros
-     * (1E+999) is a power of ten times a digit, exact, and doesn't count.
+     * [value] is in E notation with zeros at the end that may stand for unknown digits: "=" only
+     * gives rounded results that way (#155). One digit then zeros (1E+999) is a power of ten times
+     * a digit, exact, and doesn't count.
+     */
+    private fun endsInUnknownZeros(value: BigDecimal): Boolean =
+        value.scale() < 0 && value.precision() > 1
+
+    /**
+     * [value] is in E notation and longer than the 30 digits "=" keeps of a fraction, so it's
+     * taken for a rounded answer when calculating with it. A shorter one (1.5E+3) is exact.
      */
     private fun isRoundedENotation(value: BigDecimal): Boolean =
-        value.scale() < 0 && value.precision() > 1 && wholeDigits(value) > MC.precision
+        endsInUnknownZeros(value) && wholeDigits(value) > RESULT_PRECISION.precision
 
     /**
      * [op] to DECIMAL128 ([MC]). It's tried first without rounding, which throws when digits

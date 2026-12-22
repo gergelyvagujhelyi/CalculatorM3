@@ -3027,9 +3027,10 @@ class CalculatorViewModelTest {
 
     @Test
     fun legacyDisplayFormattedHistoryEntryStillLoads() {
-        // Entries saved by older versions hold the display-rounded E-notation string.
+        // Entries saved by older versions hold the display-rounded E-notation string. It stays so:
+        // 2^100 is …401496703205376, not …401000000000000.
         vm.loadHistoryEntry(HistoryEntry("2^100", "1.267650600228229401E+30"))
-        assertExpression("1267650600228229401000000000000")
+        assertExpression("1.267650600228229401E+30")
     }
 
     @Test
@@ -4089,6 +4090,36 @@ class CalculatorViewModelTest {
         tap("×", "2")
         tapEquals()
         assertExpression("2.65845599156983174580761412056069E+36")
+    }
+
+    @Test
+    fun aRoundedFractionStaysInENotationWhenRecalledAndContinued() {
+        // 33 whole digits, 30 of them known: written out, "…857000" looked exact.
+        val rounded = "1.42857142857142857142857142857E+32"
+        assertEquals(rounded, evalScan("10^33÷7"))
+        tap("AC")
+        vm.loadHistoryEntry(vm.historyList[0])
+        assertExpression(rounded)
+        // Continuing from it: no "…857001", whose last three digits aren't known.
+        tap("+", "1")
+        tapEquals()
+        assertExpression(rounded)
+        tap("×", "2")
+        tapEquals()
+        assertExpression("2.85714285714285714285714285714E+32")
+        // A short result of it is written out as usual.
+        assertEquals("5", evalScan("$rounded−$rounded+5"))
+    }
+
+    @Test
+    fun aRecalledResultIsTheOneEqualsGave() {
+        // 25.5! is good to 15 digits; the others are rounded to 30 or 34, or exact.
+        for (input in listOf("25.5!", "10^31÷7", "10^33÷7", "10^34÷7", "−10^33÷7", "2^120", "2^100", "10^33", "3×10^40", "1÷7")) {
+            val shown = evalScan(input)
+            tap("AC")
+            vm.loadHistoryEntry(vm.historyList[0])
+            assertEquals(input, shown, vm.expression)
+        }
     }
 
     // ── Refused keys (#154) ─────────────────────────────────────────
