@@ -316,6 +316,8 @@ class ScanViewModel(
                     translate(listOf(englishReply), pack)?.single()?.trim()?.takeIf { it.isNotEmpty() } ?: englishReply
                 } else englishReply
                 if (reply.isEmpty()) {
+                    // The engine may be stuck: asking again starts with a fresh one.
+                    if (result.isFailure) releaseAll()
                     val res = (result.exceptionOrNull() as? RecognitionException)?.messageRes ?: 0
                     followUp = FollowUpUi.Failed(
                         if (res != 0) appContext.getString(res) else appContext.getString(R.string.follow_up_failed)
@@ -691,6 +693,9 @@ class ScanViewModel(
         /** A saved answer to open as it was, to ask about it (Ask about this, in AI history). */
         answerId: String? = null,
     ) {
+        // A rotation while the window is still being set up (e.g. the camera waiting for a warm
+        // model to be freed): that setup goes on, with its rerun and auto-launch.
+        if (resumed && entry == this.entry && initializeJob?.isActive == true) return
         initializeJob?.cancel()
         this.entry = entry
         leaveAnswer()
@@ -1091,6 +1096,8 @@ class ScanViewModel(
             var input: String? = null
             // Set when the result can take questions: the engine then stays loaded for them.
             var keepModel = false
+            // Set when the engine itself failed or got stuck: a Retry must not reuse it.
+            var engineFailed = false
             try {
                 // A stopped scan can still be inside its model load, which can't be interrupted.
                 // When that load returns, the stopped scan's finally releases the engine. Wait
@@ -1194,6 +1201,7 @@ class ScanViewModel(
                     onFailure = {
                         val raw = (it as? RecognitionException)?.rawResponse
                         val res = (it as? RecognitionException)?.messageRes ?: 0
+                        engineFailed = res != R.string.error_no_numerical_answer
                         val msg = if (res != 0) appContext.getString(res)
                             else it.message ?: appContext.getString(R.string.recognition_error)
                         ScanUiState.Error(msg, raw, checkOutput = res == R.string.error_no_numerical_answer)
@@ -1206,6 +1214,7 @@ class ScanViewModel(
                 // Let cancellation (e.g. user closed the screen) propagate instead
                 // of showing it as an inference error.
                 if (e is kotlinx.coroutines.CancellationException) throw e
+                engineFailed = true
                 uiState = ScanUiState.Error(appContext.getString(R.string.error_inference_failed, e.message ?: ""))
             } finally {
                 // Free the engine as soon as inference is done: it must NOT stay resident while
@@ -1214,8 +1223,9 @@ class ScanViewModel(
                 // photo. An answer that can take questions keeps it until the user leaves it
                 // ([leaveAnswer]), the app goes to the background ([stopInference]) or the last
                 // question is answered.
-                // Write, Type and Gallery keep it loaded for the next problem ([keepsModelWarm]).
-                if (!keepModel && !keepsModelWarm) releaseAll()
+                // Write, Type and Gallery keep it loaded for the next problem ([keepsModelWarm]),
+                // unless it failed.
+                if (engineFailed || (!keepModel && !keepsModelWarm)) releaseAll()
                 cleanup(input)
             }
         }

@@ -4094,6 +4094,16 @@ class CalculatorViewModelTest {
     // ── Refused keys (#154) ─────────────────────────────────────────
 
     @Test
+    fun `a digit equal to the answer starts a new number and is not a refused key`() {
+        tap("2", "+", "3")
+        tapEquals()
+        assertEquals(true, vm.onButtonPress("5"))
+        assertExpression("5")
+        tap("1") // typed on: the 5 was a new entry, not the old answer
+        assertExpression("51")
+    }
+
+    @Test
     fun aRefusedKeyIsReported() {
         // ⌫ on the operator of "1.5×2.5" would leave "1.52.5".
         vm.setExpressionFromScan("1.5×2.5")

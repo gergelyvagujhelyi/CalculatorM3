@@ -619,13 +619,15 @@ class CalculatorViewModel(
     /**
      * Handles a key. Returns false when the key was refused: it changed neither the expression
      * nor the cursor although there was something it could have acted on. Not a refusal: AC and
-     * "=", any key on an empty display, ⌫ at the start, and an operator typed over the same one.
+     * "=", any key on an empty display, ⌫ at the start, an operator typed over the same one, and a
+     * key that starts a new entry after "=" (5 after "2+3=" replaces the answer 5 with a new 5).
      */
     fun onButtonPress(label: String): Boolean {
         val expressionBefore = expression
         val cursorBefore = cursorPosition
+        val startsNewEntry = justEvaluated && label in NEW_ENTRY_LABELS
         applyKey(label)
-        val refused = expression == expressionBefore && cursorPosition == cursorBefore &&
+        val refused = !startsNewEntry && expression == expressionBefore && cursorPosition == cursorBefore &&
             label != "AC" && label != "=" && expressionBefore.isNotEmpty() &&
             !(label == "⌫" && cursorBefore == 0) &&
             !(label in OPERATOR_LABELS && expressionBefore.getOrNull(cursorBefore - 1)?.toString() == label)
