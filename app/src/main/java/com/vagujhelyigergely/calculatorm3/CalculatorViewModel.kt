@@ -368,9 +368,6 @@ class CalculatorViewModel(
          * exact sum stays representable.
          */
         private const val MAX_RESULT_PLAIN_LENGTH = 4200L
-
-        /** [SVal.unknownBelow] of a number that has no unknown digits before the point. */
-        private const val ALL_KNOWN = Long.MIN_VALUE
         private const val RANGE_LIMIT_MESSAGE = "Result out of range"
 
         /** History results longer than this are stored in exact scientific form (1E+999). */
@@ -583,8 +580,9 @@ class CalculatorViewModel(
         // History holds the full result, in scientific form when long (and display-rounded
         // E notation in entries saved by older versions). A rounded result (#155:
         // "1.329…0345E+36" for 2^120, "1.42…857E+32" for 10^33÷7) stays in E notation, as "="
-        // gave it, so its zeros don't look exact. A digit times a power of ten (1E+999) is exact
-        // and is written out for easy editing, unless that would exceed the result range.
+        // gave it, so its zeros don't look exact. A digit times a power of ten (1E+999, or
+        // 10E+24 from an older version) is exact and is written out for easy editing, unless
+        // that would exceed the result range.
         val plain = try {
             val value = BigDecimal(entry.result)
             if (plainLength(value) <= MAX_RESULT_PLAIN_LENGTH && !endsInUnknownZeros(value)) value.toPlainString()
@@ -1301,7 +1299,6 @@ class CalculatorViewModel(
 
             approximate = false
             rounded = false
-            unknownBelow = ALL_KNOWN
             val result = evaluateExpression(sanitized)
 
             val stripped = result.stripTrailingZeros()
@@ -1320,21 +1317,12 @@ class CalculatorViewModel(
             // the end would look exact (2^120 as 1329…0345000 for 1329…0344576), so it's shown
             // in E notation instead, 1.329…0345E+36. A fraction rounded into its whole part
             // (10^33÷7) always is. A whole number is when a step rounded (or it continues from
-            // such an answer) and it has more than DECIMAL128's 34 digits, or when it continues from
-            // a rounded fraction and has more than its 30. Not when it's one digit then zeros:
-            // 10^40, and 10^40÷7×7, are still written out.
+            // such an answer) and it has more than DECIMAL128's 34 digits, unless it's one digit
+            // then zeros: 10^40, and 10^40÷7×7, are still written out.
             if (!integer && printable.scale() < 0) return printable.toString()
-            if (integer) {
-                val pastDecimal128 = rounded && wholeDigits(printable) > MC.precision
-                val pastFraction = unknownBelow > 0 && wholeDigits(printable) > RESULT_PRECISION.precision
-                if (pastDecimal128 || pastFraction) {
-                    var kept = if (pastDecimal128) printable.round(MC) else printable
-                    if (pastFraction && unknownBelow < wholeDigits(kept)) {
-                        kept = kept.setScale(-unknownBelow.toInt(), MC.roundingMode)
-                    }
-                    kept = kept.stripTrailingZeros()
-                    if (kept.precision() > 1) return kept.toString()
-                }
+            if (integer && rounded && wholeDigits(printable) > MC.precision) {
+                val kept = printable.round(MC).stripTrailingZeros()
+                if (kept.precision() > 1) return kept.toString()
             }
             if (printable.scale() <= 0) printable.toBigInteger().toString()
             else printable.toPlainString()
@@ -1480,22 +1468,7 @@ class CalculatorViewModel(
     }
 
     /** Stack entry: value + flag indicating it came from % (for consumer-style percent). */
-    private data class SVal(
-        val v: BigDecimal,
-        val pct: Boolean = false,
-        /** Digits below 10^this aren't known: 3 for 1.42…857E+32, which has 30 of its 33 digits. */
-        val unknownBelow: Long = ALL_KNOWN
-    )
-
-    /**
-     * Where the unknown digits of [result] = a × b, a ÷ b, a^b, √a or a% start, given [operands]:
-     * it has as many known digits as the operand with the fewest.
-     */
-    private fun unknownAfterScaling(result: BigDecimal, vararg operands: SVal): Long {
-        val inexact = operands.filter { it.unknownBelow != ALL_KNOWN && it.v.signum() != 0 }
-        if (inexact.isEmpty() || result.signum() == 0) return ALL_KNOWN
-        return wholeDigits(result) - inexact.minOf { wholeDigits(it.v) - it.unknownBelow }
-    }
+    private data class SVal(val v: BigDecimal, val pct: Boolean = false)
 
     private fun evaluatePostfix(tokens: List<Token>): BigDecimal {
         val stack = ArrayDeque<SVal>()
@@ -1504,9 +1477,7 @@ class CalculatorViewModel(
                 is Token.Num -> {
                     // An answer given in E notation because it was rounded is still rounded.
                     if (isRoundedENotation(token.value)) rounded = true
-                    val unknown = if (isRoundedFraction(token.value))
-                        (wholeDigits(token.value) - RESULT_PRECISION.precision).toLong() else ALL_KNOWN
-                    stack.addLast(SVal(token.value, unknownBelow = unknown))
+                    stack.addLast(SVal(token.value))
                 }
                 is Token.Op -> {
                     if (stack.size < 2) throw ArithmeticException("Insufficient operands")
@@ -1544,13 +1515,7 @@ class CalculatorViewModel(
                         }
                         else -> throw ArithmeticException("Unknown operator")
                     }
-                    val unknown = when {
-                        token.op != '+' && token.op != '-' -> unknownAfterScaling(result, a, b)
-                        result.signum() == 0 -> ALL_KNOWN // it cancelled out
-                        b.pct -> maxOf(a.unknownBelow, unknownAfterScaling(a.v.multiply(b.v, MC), a, b))
-                        else -> maxOf(a.unknownBelow, b.unknownBelow)
-                    }
-                    stack.addLast(SVal(result, unknownBelow = unknown))
+                    stack.addLast(SVal(result))
                 }
                 is Token.Sign -> {
                     if (stack.isEmpty()) throw ArithmeticException("Insufficient operands")
@@ -1566,7 +1531,7 @@ class CalculatorViewModel(
                             if (a.v < BigDecimal.ZERO) throw ArithmeticException("Negative sqrt")
                             val root = bigSqrt(a.v)
                             if (root.multiply(root).compareTo(a.v) != 0) rounded = true
-                            stack.addLast(SVal(root, unknownBelow = unknownAfterScaling(root, a)))
+                            stack.addLast(SVal(root))
                         }
                         'L', 'S', 'C', 'T', 'G' -> {
                             rounded = true
@@ -1588,8 +1553,7 @@ class CalculatorViewModel(
                         }
                         '%' -> {
                             // Divide by 100, flag as percent for consumer-style + and -
-                            val percent = rounding { a.v.divide(HUNDRED, it) }
-                            stack.addLast(SVal(percent, pct = true, unknownBelow = unknownAfterScaling(percent, a)))
+                            stack.addLast(SVal(rounding { a.v.divide(HUNDRED, it) }, pct = true))
                         }
                         else -> throw ArithmeticException("Unknown operator")
                     }
@@ -1598,7 +1562,6 @@ class CalculatorViewModel(
             }
         }
         if (stack.size != 1) throw ArithmeticException("Malformed expression")
-        unknownBelow = stack.last().unknownBelow
         return stack.last().v
     }
 
@@ -1731,34 +1694,25 @@ class CalculatorViewModel(
      */
     private var rounded = false
 
-    /** [SVal.unknownBelow] of the last result. Reset by [evaluate]. */
-    private var unknownBelow = ALL_KNOWN
-
     private val MC_EXACT = MathContext(MC.precision, RoundingMode.UNNECESSARY)
 
     /** Digits before the point: 3 for 123.45, 37 for 1.329E+36. */
     private fun wholeDigits(value: BigDecimal): Int = value.precision() - value.scale()
 
     /**
-     * [value] is in E notation with zeros at the end that may stand for unknown digits: "=" only
-     * gives rounded results that way (#155). One digit then zeros (1E+999) is a power of ten times
-     * a digit, exact, and doesn't count.
+     * [value], saved in history, is in E notation with zeros at the end that may stand for unknown
+     * digits: "=" only gives rounded results that way (#155). One digit then zeros is exact.
      */
     private fun endsInUnknownZeros(value: BigDecimal): Boolean =
-        value.scale() < 0 && value.precision() > 1
-
-    /** [value] has the form "=" gives a rounded whole result in (#155): 1.329…0345E+36. */
-    private fun isRoundedENotation(value: BigDecimal): Boolean =
-        endsInUnknownZeros(value) && wholeDigits(value) > MC.precision
+        value.scale() < 0 && value.stripTrailingZeros().precision() > 1
 
     /**
-     * [value] has the form "=" gives a fraction in that was rounded to 30 digits, fewer than its
-     * whole part has: 1.42857142857142857142857142857E+32 for 10^33÷7. Its last digits can be
-     * zeros, which aren't written, so a few less than 30 count too; 1.5E+31 is exact.
+     * [value] has the form "=" gives a rounded whole result in (#155): more than 34 digits,
+     * ending in zeros that stand for unknown ones, 1.329…0345E+36. One digit then zeros
+     * (1E+999) is a power of ten times a digit, exact, and doesn't count.
      */
-    private fun isRoundedFraction(value: BigDecimal): Boolean =
-        endsInUnknownZeros(value) && value.precision() in RESULT_PRECISION.precision - 4..RESULT_PRECISION.precision &&
-            wholeDigits(value) in RESULT_PRECISION.precision + 1..MC.precision
+    private fun isRoundedENotation(value: BigDecimal): Boolean =
+        value.scale() < 0 && value.precision() > 1 && wholeDigits(value) > MC.precision
 
     /**
      * [op] to DECIMAL128 ([MC]). It's tried first without rounding, which throws when digits

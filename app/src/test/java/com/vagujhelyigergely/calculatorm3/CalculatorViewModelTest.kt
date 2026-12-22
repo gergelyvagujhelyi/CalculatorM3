@@ -4093,49 +4093,21 @@ class CalculatorViewModelTest {
     }
 
     @Test
-    fun aRoundedFractionStaysInENotationWhenRecalledAndContinued() {
+    fun aRoundedFractionStaysInENotationWhenRecalled() {
         // 33 whole digits, 30 of them known: written out, "…857000" looked exact.
-        val rounded = "1.42857142857142857142857142857E+32"
-        assertEquals(rounded, evalScan("10^33÷7"))
+        assertEquals("1.42857142857142857142857142857E+32", evalScan("10^33÷7"))
         tap("AC")
         vm.loadHistoryEntry(vm.historyList[0])
-        assertExpression(rounded)
-        // Continuing from it: no "…857001", whose last three digits aren't known.
-        tap("+", "1")
-        tapEquals()
-        assertExpression(rounded)
-        tap("×", "2")
-        tapEquals()
-        assertExpression("2.85714285714285714285714285714E+32")
-        // A short result of it is written out as usual.
-        assertEquals("5", evalScan("$rounded−$rounded+5"))
+        assertExpression("1.42857142857142857142857142857E+32")
     }
 
     @Test
-    fun aShortNumberInENotationIsExact() {
-        // From an AI answer, not a rounded result: nothing about it is unknown.
-        assertEquals("15000000000000000000000000000001", evalScan("1.5E+31+1"))
-        assertEquals("3978000000000000000000000000000", evalScan("1.989E+30×2"))
-    }
-
-    @Test
-    fun onlyTheUnknownDigitsOfARoundedFractionAreDropped() {
-        val rounded = "1.42857142857142857142857142857E+32" // known down to the thousands
-        // So is the other one: 34 digits are good, not 30.
-        assertEquals(
-            "1.329370852927773015760949917423202E+36",
-            evalScan("1.329227995784915872903807060280345E+36+$rounded")
-        )
-        // It cancels out, so the rest is exact.
-        assertEquals(
-            "12345678901234567890123456789012",
-            evalScan("$rounded−$rounded+12345678901234567890123456789012")
-        )
-        // ×, ÷ and ^ keep its 30 digits; its sign and brackets change nothing.
-        assertEquals("1.42857142857142857142857142857E+33", evalScan("$rounded×10"))
-        assertEquals("7.14285714285714285714285714285E+31", evalScan("$rounded÷2"))
-        assertEquals("1.42857142857142857142857142857E+32", evalScan("$rounded^1"))
-        assertEquals("-1.42857142857142857142857142857E+32", evalScan("−($rounded+1)"))
+    fun anExactPowerOfTenFromAnOlderVersionIsWrittenOut() {
+        // 1.2.0 to 1.5.2 saved engineering notation, so 10^25 is "10E+24".
+        vm.loadHistoryEntry(HistoryEntry("10^25", "10E+24"))
+        assertExpression("1" + "0".repeat(25))
+        vm.loadHistoryEntry(HistoryEntry("10^29", "100E+27"))
+        assertExpression("1" + "0".repeat(29))
     }
 
     @Test
