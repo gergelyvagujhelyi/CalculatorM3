@@ -578,14 +578,14 @@ class CalculatorViewModel(
 
     fun loadHistoryEntry(entry: HistoryEntry) {
         // History holds the full result, in scientific form when long (and display-rounded
-        // E notation in entries saved by older versions); expand to plain for safe editing,
-        // unless that would exceed the result range (then keep the compact form). A rounded
-        // result past 34 digits (#155: "1.329…0345E+36" for 2^120) stays in E notation, as "="
-        // gave it, so its zeros don't look exact; a digit times a power of ten (1E+999) is
-        // exact and is written out.
+        // E notation in entries saved by older versions). A rounded result (#155:
+        // "1.329…0345E+36" for 2^120, "1.42…857E+32" for 10^33÷7) stays in E notation, as "="
+        // gave it, so its zeros don't look exact. A digit times a power of ten (1E+999, or
+        // 10E+24 from an older version) is exact and is written out for easy editing, unless
+        // that would exceed the result range.
         val plain = try {
             val value = BigDecimal(entry.result)
-            if (plainLength(value) <= MAX_RESULT_PLAIN_LENGTH && !isRoundedENotation(value)) value.toPlainString()
+            if (plainLength(value) <= MAX_RESULT_PLAIN_LENGTH && !endsInUnknownZeros(value)) value.toPlainString()
             else entry.result
         } catch (_: Exception) {
             entry.result
@@ -1698,6 +1698,13 @@ class CalculatorViewModel(
 
     /** Digits before the point: 3 for 123.45, 37 for 1.329E+36. */
     private fun wholeDigits(value: BigDecimal): Int = value.precision() - value.scale()
+
+    /**
+     * [value], saved in history, is in E notation with zeros at the end that may stand for unknown
+     * digits: "=" only gives rounded results that way (#155). One digit then zeros is exact.
+     */
+    private fun endsInUnknownZeros(value: BigDecimal): Boolean =
+        value.scale() < 0 && value.stripTrailingZeros().precision() > 1
 
     /**
      * [value] has the form "=" gives a rounded whole result in (#155): more than 34 digits,
