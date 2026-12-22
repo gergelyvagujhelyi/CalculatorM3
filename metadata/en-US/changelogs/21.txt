@@ -1,0 +1,8 @@
+- New look for the AI screens, AI settings and history (Material 3 Expressive)
+- The AI model stays loaded between problems, so the next answer comes sooner
+- Choose the app's language in Android's settings (Android 13+)
+- "Use" offers more answers (20%, 1,500) and skips doubtful ones
+- "=" on an error keeps what you typed, so you can fix it
+- A key that can't be used shakes the display
+- Very long rounded results show in E notation
+- Fixes for ⌫, +/− and e

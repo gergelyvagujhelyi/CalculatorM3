@@ -47,8 +47,8 @@ android {
         applicationId = "com.vagujhelyigergely.calculatorm3"
         minSdk = 26
         targetSdk = 35
-        versionCode = 20
-        versionName = "1.8.2"
+        versionCode = 21
+        versionName = "1.9.0"
         buildConfigField("String", "LITERT_LM_VERSION", "\"$litertLmVersion\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
