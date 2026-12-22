@@ -70,6 +70,46 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # Users get the R8-shrunk release build, but the other jobs only build debug, so a library
+  # update that needs new keep rules would first fail in release.yml, after the tag is pushed.
+  # Always runs on develop/main pushes (release.yml requires this CI run to pass); on pull
+  # requests only when build, R8 or native files change. Unsigned: no keystore.properties here.
+  # This proves the release build works, not that the shrunk app runs correctly.
+  release-build:
+    name: Release build (R8)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          # The answer translator's engine (slimt) is a submodule.
+          submodules: recursive
+          # A pull request is checked out as its merge commit; its first parent is the base.
+          fetch-depth: 2
+
+      - name: Check whether the release build is needed
+        id: needed
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          needed=true
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            changed=$(git diff --no-renames --name-only HEAD^1 HEAD)
+            pattern='\.gradle\.kts$|^gradle/|^gradle\.properties$|^gradlew|^app/[^/]*\.pro$|^app/src/release/|^app/src/main/cpp/|^\.gitmodules$|^\.github/workflows/ci\.yml$|^\.github/actions/'
+            grep -qE "$pattern" <<<"$changed" || needed=false
+          fi
+          echo "Release build needed: $needed"
+          echo "needed=$needed" >> "$GITHUB_OUTPUT"
+
+      - name: Set up JDK and Gradle
+        if: steps.needed.outputs.needed == 'true'
+        uses: ./.github/actions/setup-gradle-build
+
+      - name: Build release APK
+        if: steps.needed.outputs.needed == 'true'
+        run: ./gradlew assembleRelease
+
   # The slow emulator job (10-20 min) runs after merging, on develop/main pushes (and manual
   # runs), not on pull requests: PRs get fast feedback from unit tests and lint, every merged
   # commit is UI-tested (including combinations of PRs), and this job's cache entry stays warm

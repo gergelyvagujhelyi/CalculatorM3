@@ -1,0 +1,37 @@
+name: Dependency report
+
+# Tells GitHub which libraries the app ships, including the ones they bring along, so its
+# security alerts cover them. Needs the dependency graph and Dependabot alerts turned on in the
+# repository settings. Runs when the build definition changes.
+on:
+  push:
+    branches: [develop]
+    paths:
+      - '**/*.gradle.kts'
+      - 'gradle/**'
+      - 'gradle.properties'
+      - '.github/actions/**'
+      - '.github/workflows/dependency-submission.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write  # to submit the report
+
+jobs:
+  report:
+    name: Report dependencies
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK and Gradle
+        uses: ./.github/actions/setup-gradle-build
+
+      # Only what ships in the app. The build tools' own libraries would raise alerts that no
+      # change here can fix.
+      - name: Report the app's dependencies
+        uses: gradle/actions/dependency-submission@v4
+        with:
+          dependency-graph-include-configurations: releaseRuntimeClasspath
