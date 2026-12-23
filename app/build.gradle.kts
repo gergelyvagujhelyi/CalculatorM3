@@ -23,7 +23,7 @@ kotlin {
 // LiteRT-LM (the on-device AI engine) version: the single source for the dependency below and for
 // BuildConfig.LITERT_LM_VERSION. A new engine version does a slow one-time preparation of each model
 // on its first load, which the AI screen shows as "Updating to the new model format".
-val litertLmVersion = "0.19.1"
+val litertLmVersion = "0.21.0"
 
 android {
     namespace = "com.vagujhelyigergely.calculatorm3"
