@@ -154,6 +154,11 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.compose.animation:animation")
     implementation("com.google.ai.edge.litertlm:litertlm-android:$litertLmVersion")
+    constraints {
+        // LiteRT-LM brings in Guava 33.5.0, which has GHSA-xxph-c9ww-hj94. Remove this once it
+        // asks for 33.7.2 or later itself.
+        implementation("com.google.guava:guava:33.7.2-android")
+    }
     implementation("androidx.work:work-runtime-ktx:2.12.0")
     // EXIF orientation of scanned photos; the framework android.media.ExifInterface has known
     // parsing bugs on older Android versions (minSdk is 26).
