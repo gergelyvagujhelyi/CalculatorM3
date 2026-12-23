@@ -106,6 +106,7 @@
     <string name="steps_problem">Feladat</string>
     <string name="steps_title">Lépések</string>
     <string name="steps_not_usable">Ez a válasz nem egyetlen szám, ezért nem kerülhet a számológépbe.</string>
+    <string name="steps_calculator_corrected">A számológép eredménye. Az MI válasza %1$s volt, tehát a lépéseiben hiba van.</string>
     <string name="steps_edit">Szerkesztés</string>
     <string name="ai_settings">MI-beállítások</string>
     <string name="ai_settings_model">Modell</string>

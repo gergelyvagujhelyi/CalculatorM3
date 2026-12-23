@@ -106,6 +106,7 @@
     <string name="steps_problem">문제</string>
     <string name="steps_title">풀이</string>
     <string name="steps_not_usable">이 답은 하나의 숫자가 아니어서 계산기에 넣을 수 없습니다.</string>
+    <string name="steps_calculator_corrected">계산기로 계산한 결과입니다. AI의 답은 %1$s이었으므로 풀이 과정에 오류가 있습니다.</string>
     <string name="steps_edit">수정</string>
     <string name="ai_settings">AI 설정</string>
     <string name="ai_settings_model">모델</string>

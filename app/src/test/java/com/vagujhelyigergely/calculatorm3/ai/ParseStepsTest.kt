@@ -26,10 +26,21 @@ class ParseStepsTest {
     }
 
     @Test
-    fun `an equation's solution is shown but not offered for Use`() {
+    fun `an equation's one solution is offered as its number`() {
         val solved = parse("Problem: 3x + 5 = 20\n1. 3x = 15\n2. x = 5\nAnswer: x = 5")!!
         assertEquals("x = 5", solved.answer)
-        assertEquals("", solved.usableAnswer)
+        assertEquals("5", solved.usableAnswer)
+        assertEquals("-2.5", parse("Problem: p\nAnswer: \$y = -2.5\$")!!.usableAnswer)
+        // It must still agree with the working.
+        assertEquals("", parse("Problem: p\n1. x = 5\nAnswer: x = 6")!!.usableAnswer)
+    }
+
+    @Test
+    fun `several solutions, fractions and other letters are not offered`() {
+        for (answer in listOf("x = 2 or x = -2", "x = 1/2 or x = 3", "x = 2, x = -2", "x = 3, y = 4", "x = 5/4",
+            "x = 2y", "x = ±2", "x = 5 cm", "e = 5")) {
+            assertEquals(answer, "", parse("Problem: p\nAnswer: $answer")!!.usableAnswer)
+        }
     }
 
     @Test

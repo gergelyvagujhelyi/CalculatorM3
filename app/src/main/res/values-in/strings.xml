@@ -106,6 +106,7 @@
     <string name="steps_problem">Soal</string>
     <string name="steps_title">Langkah</string>
     <string name="steps_not_usable">Jawaban ini bukan satu angka, jadi tidak bisa dimasukkan ke kalkulator.</string>
+    <string name="steps_calculator_corrected">Dihitung oleh kalkulator. Jawaban AI adalah %1$s, jadi langkah-langkahnya mengandung kesalahan.</string>
     <string name="steps_edit">Edit</string>
     <string name="ai_settings">Pengaturan AI</string>
     <string name="ai_settings_model">Model</string>

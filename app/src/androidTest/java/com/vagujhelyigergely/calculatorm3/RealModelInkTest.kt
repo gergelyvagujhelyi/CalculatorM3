@@ -69,6 +69,7 @@ class RealModelInkTest {
                     file.delete()
                     val raw = result.getOrNull()?.raw
                     val solved = raw?.let { SolverPrompts.parseSteps(it, "") }
+                        ?.let { SolverPrompts.checkedByCalculator(it, "", CalculatorViewModel()::evaluateStandalone) }
                     val usable = solved?.usableAnswer.orEmpty()
                     val outcome = when {
                         solved == null -> { unparsed += "$quality ${case.written}"; "UNPARSED (${result.exceptionOrNull()?.message})" }

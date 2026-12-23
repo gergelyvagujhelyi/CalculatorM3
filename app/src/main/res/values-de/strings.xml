@@ -106,6 +106,7 @@
     <string name="steps_problem">Aufgabe</string>
     <string name="steps_title">Lösungsweg</string>
     <string name="steps_not_usable">Diese Antwort ist keine einzelne Zahl und kann nicht in den Rechner übernommen werden.</string>
+    <string name="steps_calculator_corrected">Vom Rechner berechnet. Die KI kam auf %1$s, ihre Schritte enthalten also einen Fehler.</string>
     <string name="steps_edit">Bearbeiten</string>
     <string name="ai_settings">KI-Einstellungen</string>
     <string name="ai_settings_model">Modell</string>

@@ -106,6 +106,7 @@
     <string name="steps_problem">Задача</string>
     <string name="steps_title">Розв’язання</string>
     <string name="steps_not_usable">Ця відповідь — не одне число, тому її не можна перенести в калькулятор.</string>
+    <string name="steps_calculator_corrected">Обчислено калькулятором. Відповідь ШІ була %1$s, отже, у його кроках є помилка.</string>
     <string name="steps_edit">Змінити</string>
     <string name="ai_settings">Налаштування ШІ</string>
     <string name="ai_settings_model">Модель</string>

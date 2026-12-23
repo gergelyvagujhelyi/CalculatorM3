@@ -106,6 +106,7 @@
     <string name="steps_problem">Soru</string>
     <string name="steps_title">Adımlar</string>
     <string name="steps_not_usable">Bu cevap tek bir sayı değil, bu yüzden hesap makinesine aktarılamaz.</string>
+    <string name="steps_calculator_corrected">Hesap makinesi tarafından hesaplandı. Yapay zekanın cevabı %1$s idi, yani adımlarında bir hata var.</string>
     <string name="steps_edit">Düzenle</string>
     <string name="ai_settings">Yapay zeka ayarları</string>
     <string name="ai_settings_model">Model</string>

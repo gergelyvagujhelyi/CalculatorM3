@@ -104,7 +104,8 @@ class RealModelExtractionTest {
                 val ms = System.currentTimeMillis() - start
                 File(path).delete()
                 val raw = result.getOrNull()?.raw ?: (result.exceptionOrNull() as? RecognitionException)?.rawResponse
-                val answer = if (steps) raw?.let { SolverPrompts.parseSteps(it, "")?.usableAnswer }.orEmpty()
+                val answer = if (steps) raw?.let { SolverPrompts.parseSteps(it, "") }
+                    ?.let { SolverPrompts.checkedByCalculator(it, "", CalculatorViewModel()::evaluateStandalone) }?.usableAnswer.orEmpty()
                     else result.getOrNull()?.answer.orEmpty()
                 val outcome = when {
                     answer.isEmpty() -> { declined++; "DECLINED (${result.exceptionOrNull()?.message})" }

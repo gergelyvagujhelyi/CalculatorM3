@@ -337,6 +337,7 @@ fun CalculatorScreen(
 
     val openAiEntry = aiEntry
     if (openAiEntry != null && scanViewModel != null) {
+        SideEffect { scanViewModel.calculate = viewModel::evaluateStandalone }
         com.vagujhelyigergely.calculatorm3.camera.CameraScanScreen(
             viewModel = scanViewModel,
             entry = openAiEntry,

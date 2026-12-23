@@ -133,6 +133,12 @@ class ScanViewModel(
     // The factory already passes applicationContext; this makes it safe regardless of caller.
     private val appContext = context.applicationContext
 
+    /**
+     * The calculator, to check answers to plain arithmetic ([SolverPrompts.checkedByCalculator]);
+     * null for anything else. Set by the calculator's screen.
+     */
+    var calculate: (String) -> String? = { null }
+
     private val translator: TextTranslator = translator ?: AnswerTranslator(appContext)
 
     // ── AI history ──────────────────────────────────────────────────────────
@@ -291,7 +297,7 @@ class ScanViewModel(
                 val steps = answer.steps?.let { SolverPrompts.parseSteps(answer.output, answer.typedText.orEmpty()) ?: it }
                 val message = SolverPrompts.followUpMessage(
                     problem = steps?.problem ?: answer.typedText.orEmpty(),
-                    answer = steps?.answer ?: answer.answer,
+                    answer = answer.steps?.calculated ?: steps?.answer ?: answer.answer,
                     working = steps?.steps?.takeIf { it.isNotBlank() } ?: answer.output,
                     earlier = answer.followUps.map { it.question to (it.englishReply ?: it.reply) },
                     question = q
@@ -527,7 +533,7 @@ class ScanViewModel(
                 }
             },
             solve = { path, onToken -> solver.solveFromImageStepsStreaming(path, onToken) },
-            parseSteps = { raw -> SolverPrompts.parseSteps(raw, "") },
+            parseSteps = { raw -> SolverPrompts.parseSteps(raw, "")?.let { SolverPrompts.checkedByCalculator(it, "", calculate) } },
             history = HistoryInput.Drawn(ink),
             cleanup = { path -> path?.let { try { java.io.File(it).delete() } catch (_: Exception) {} } }
         )
@@ -1038,7 +1044,7 @@ class ScanViewModel(
             // answer and the working. Measured on the test photos: as accurate as the old
             // single-number prompt, about 15% slower.
             solve = { path, onToken -> solver.solveFromImageStepsStreaming(path, onToken) },
-            parseSteps = { raw -> SolverPrompts.parseSteps(raw, "") },
+            parseSteps = { raw -> SolverPrompts.parseSteps(raw, "")?.let { SolverPrompts.checkedByCalculator(it, "", calculate) } },
             history = HistoryInput.Photo,
             cleanup = { processPath ->
                 // Clean up captured photos
@@ -1061,7 +1067,7 @@ class ScanViewModel(
         startSolve(
             prepareInput = { text },
             solve = { input, onToken -> solver.solveFromTextStreaming(input, onToken) },
-            parseSteps = { raw -> SolverPrompts.parseSteps(raw, text) },
+            parseSteps = { raw -> SolverPrompts.parseSteps(raw, text)?.let { SolverPrompts.checkedByCalculator(it, text, calculate) } },
             history = HistoryInput.Typed(text),
             cleanup = {}
         )

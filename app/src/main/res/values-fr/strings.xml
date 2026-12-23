@@ -106,6 +106,7 @@
     <string name="steps_problem">Problème</string>
     <string name="steps_title">Étapes</string>
     <string name="steps_not_usable">Cette réponse n\'est pas un nombre unique, elle ne peut donc pas aller dans la calculatrice.</string>
+    <string name="steps_calculator_corrected">Calculé par la calculatrice. La réponse de l\'IA était %1$s : ses étapes contiennent donc une erreur.</string>
     <string name="steps_edit">Modifier</string>
     <string name="ai_settings">Paramètres de l\'IA</string>
     <string name="ai_settings_model">Modèle</string>

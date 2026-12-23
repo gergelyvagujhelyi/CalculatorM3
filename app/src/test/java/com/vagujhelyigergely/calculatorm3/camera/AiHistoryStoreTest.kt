@@ -86,6 +86,16 @@ class AiHistoryStoreTest {
     }
 
     @Test
+    fun `an answer corrected by the calculator keeps the correction`() {
+        val steps = SolvedSteps("96 - 48", "1. 8 - 4 = 4", "4", "48", calculated = "48")
+        store.add(AiHistoryEntry(
+            id = "", timestamp = 1, mode = AiEntry.WRITE, output = "o", outcome = AiHistoryOutcome.SOLVED,
+            answer = "48", steps = steps, model = "m", elapsedMs = 1
+        ))
+        assertEquals(steps, store.load().single().steps)
+    }
+
+    @Test
     fun `an answer saved with a lowercase exponent loads as E notation`() {
         // Saved before answers used "E": "1.5e10" in the calculator is 1.5 × e × 10.
         store.add(AiHistoryEntry(
