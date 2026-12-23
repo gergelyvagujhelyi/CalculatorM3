@@ -1,0 +1,58 @@
+# Weekly update pull requests for the app's libraries and the GitHub Actions the workflows use.
+# Nothing merges by itself.
+version: 2
+updates:
+  - package-ecosystem: gradle
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    # A library goes to the first group that matches.
+    groups:
+      # The AI engine: try it on a phone before merging. A new version also makes each installed
+      # model go through a slow one-time preparation.
+      litert-lm:
+        patterns: ["com.google.ai.edge.litertlm:*"]
+      # These depend on each other's versions.
+      build-tools:
+        patterns:
+          - "org.jetbrains.kotlin*"
+          - "com.android.application*"
+          - "com.android.tools.build:*"
+          - "gradle-wrapper"
+      libraries:
+        patterns: ["*"]
+    ignore:
+      # A major Android Gradle Plugin or Gradle version changes the build setup: done by hand.
+      - dependency-name: "com.android.application*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "com.android.tools.build:*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "gradle-wrapper"
+        update-types: ["version-update:semver-major"]
+      # From these versions on, the libraries (or ones they pull in) need compileSdk 37 and
+      # Android Gradle Plugin 9.1. Remove these four entries once the app has moved to both.
+      - dependency-name: "androidx.core:core-ktx"
+        versions: [">=1.19.0"]
+      - dependency-name: "androidx.lifecycle:*"
+        versions: [">=2.11.0"]
+      - dependency-name: "androidx.compose:compose-bom"
+        versions: [">=2026.08.00"]
+      - dependency-name: "androidx.compose.material3:material3"
+        versions: [">=1.5.0-alpha19"]
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "Libraries"
+
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /.github/actions/setup-gradle-build
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "GitHub Actions"
