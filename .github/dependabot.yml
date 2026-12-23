@@ -54,5 +54,9 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+    ignore:
+      # From version 6 on, caching is a closed-source component under Gradle's terms of use.
+      - dependency-name: "gradle/actions*"
+        versions: [">=6"]
     commit-message:
       prefix: "GitHub Actions"
