@@ -106,6 +106,7 @@
     <string name="steps_problem">प्रश्न</string>
     <string name="steps_title">चरण</string>
     <string name="steps_not_usable">यह उत्तर एक अकेली संख्या नहीं है, इसलिए यह कैलकुलेटर में नहीं जा सकता।</string>
+    <string name="steps_calculator_corrected">यह कैलकुलेटर का परिणाम है। AI का उत्तर %1$s था, इसलिए उसके चरणों में गलती है।</string>
     <string name="steps_edit">संपादित करें</string>
     <string name="ai_settings">AI सेटिंग्स</string>
     <string name="ai_settings_model">मॉडल</string>

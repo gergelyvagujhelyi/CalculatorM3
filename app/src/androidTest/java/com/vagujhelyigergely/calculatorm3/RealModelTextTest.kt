@@ -26,11 +26,11 @@ class RealModelTextTest {
     private val context: Context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private val args get() = InstrumentationRegistry.getArguments()
 
-    /** [expected]: the number "Use" may offer, or null when it must offer none (x = 5, fractions). */
+    /** [expected]: the number "Use" may offer, or null when it must offer none (fractions). */
     private data class Case(val typed: String, val expected: String?)
 
     private val cases = listOf(
-        Case("3x + 5 = 20", null),
+        Case("3x + 5 = 20", "5"),
         Case("What is 15% of 80?", "12"),
         Case("1/2 + 3/4", null),
         Case("sqrt(144) + 2^5", "44"),
@@ -64,6 +64,7 @@ class RealModelTextTest {
                 val ms = System.currentTimeMillis() - start
                 val raw = result.getOrNull()?.raw
                 val solved = raw?.let { SolverPrompts.parseSteps(it, case.typed) }
+                    ?.let { SolverPrompts.checkedByCalculator(it, case.typed, CalculatorViewModel()::evaluateStandalone) }
                 val usable = solved?.usableAnswer.orEmpty()
                 val outcome = when {
                     solved == null -> { unparsed += case.typed; "UNPARSED (${result.exceptionOrNull()?.message})" }

@@ -145,6 +145,7 @@ class AiHistoryStore(private val dir: File, private val maxEntries: Int = MAX_EN
                 put("steps", JSONObject().apply {
                     put("problem", it.problem); put("steps", it.steps)
                     put("answer", it.answer); put("usable", it.usableAnswer)
+                    it.calculated?.let { c -> put("calculated", c) }
                 })
             }
             put("model", e.model)
@@ -211,7 +212,8 @@ class AiHistoryStore(private val dir: File, private val maxEntries: Int = MAX_EN
             steps = o.optJSONObject("steps")?.let {
                 SolvedSteps(
                     it.getString("problem"), it.getString("steps"), it.getString("answer"),
-                    upperCaseExponent(it.getString("usable"))
+                    upperCaseExponent(it.getString("usable")),
+                    calculated = it.optString("calculated").takeIf { _ -> it.has("calculated") }
                 )
             },
             model = o.getString("model"),

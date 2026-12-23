@@ -106,6 +106,7 @@
     <string name="steps_problem">Bài toán</string>
     <string name="steps_title">Các bước</string>
     <string name="steps_not_usable">Câu trả lời này không phải là một số duy nhất nên không thể đưa vào máy tính.</string>
+    <string name="steps_calculator_corrected">Do máy tính tính ra. Câu trả lời của AI là %1$s, nên các bước của AI có lỗi.</string>
     <string name="steps_edit">Sửa</string>
     <string name="ai_settings">Cài đặt AI</string>
     <string name="ai_settings_model">Mô hình</string>

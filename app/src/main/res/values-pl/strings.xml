@@ -106,6 +106,7 @@
     <string name="steps_problem">Zadanie</string>
     <string name="steps_title">Kroki</string>
     <string name="steps_not_usable">Ta odpowiedź nie jest pojedynczą liczbą, więc nie może trafić do kalkulatora.</string>
+    <string name="steps_calculator_corrected">Obliczone przez kalkulator. Odpowiedź AI to %1$s, więc w jej krokach jest błąd.</string>
     <string name="steps_edit">Edytuj</string>
     <string name="ai_settings">Ustawienia AI</string>
     <string name="ai_settings_model">Model</string>

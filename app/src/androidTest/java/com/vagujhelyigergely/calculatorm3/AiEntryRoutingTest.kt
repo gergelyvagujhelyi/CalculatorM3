@@ -269,8 +269,8 @@ class AiEntryRoutingTest {
     }
 
     @Test
-    fun anEquationIsAnsweredButNotOfferedForUse() {
-        val solver = FakeSolver(textReply = "Problem: 3x + 5 = 20\n1. 3x = 15\nAnswer: x = 5")
+    fun anEquationsSolutionIsOfferedForUse() {
+        val solver = FakeSolver(textReply = "Problem: 3x + 5 = 20\n1. 3x = 15\n2. x = 5\nAnswer: x = 5")
             .apply { loadGate.complete(Unit) }
         val vm = open(AiEntry.TYPE, solver)
         waitFor("the Type screen") { vm.uiState is ScanUiState.Typing }
@@ -278,7 +278,23 @@ class AiEntryRoutingTest {
         waitFor("the answer") { vm.uiState is ScanUiState.Success }
         val state = vm.uiState as ScanUiState.Success
         assertEquals("x = 5", state.steps?.answer)
-        assertEquals("", state.answer)
+        assertEquals("5", state.answer)
+    }
+
+    @Test
+    fun aWrongSumIsReplacedByTheCalculatorsAndSavedSo() {
+        val solver = FakeSolver(textReply = "Problem: 96 - 48\n1. 8 - 4 = 4\nAnswer: 4")
+            .apply { loadGate.complete(Unit) }
+        val vm = open(AiEntry.TYPE, solver)
+        vm.calculate = CalculatorViewModel()::evaluateStandalone
+        waitFor("the Type screen") { vm.uiState is ScanUiState.Typing }
+        solveTyped(vm, "96-48")
+        waitFor("the answer") { vm.uiState is ScanUiState.Success }
+        val state = vm.uiState as ScanUiState.Success
+        assertEquals("48", state.answer)
+        assertEquals("48", state.steps?.calculated)
+        waitFor("the history entry") { vm.currentAnswer != null }
+        assertEquals("48", vm.currentAnswer?.answer)
     }
 
     @Test

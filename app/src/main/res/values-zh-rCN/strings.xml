@@ -106,6 +106,7 @@
     <string name="steps_problem">题目</string>
     <string name="steps_title">步骤</string>
     <string name="steps_not_usable">这个答案不是单个数字，因此无法放入计算器。</string>
+    <string name="steps_calculator_corrected">由计算器算出。AI 的答案是 %1$s，因此其步骤中有错误。</string>
     <string name="steps_edit">编辑</string>
     <string name="ai_settings">AI 设置</string>
     <string name="ai_settings_model">模型</string>

@@ -106,6 +106,7 @@
     <string name="steps_problem">Som</string>
     <string name="steps_title">Stappen</string>
     <string name="steps_not_usable">Dit antwoord is geen enkel getal en kan dus niet in de rekenmachine.</string>
+    <string name="steps_calculator_corrected">Berekend door de rekenmachine. Het antwoord van de AI was %1$s, dus de stappen bevatten een fout.</string>
     <string name="steps_edit">Bewerken</string>
     <string name="ai_settings">AI-instellingen</string>
     <string name="ai_settings_model">Model</string>

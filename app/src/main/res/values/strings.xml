@@ -106,6 +106,7 @@
     <string name="steps_problem">Problem</string>
     <string name="steps_title">Steps</string>
     <string name="steps_not_usable">This answer isn\'t a single number, so it can\'t go into the calculator.</string>
+    <string name="steps_calculator_corrected">Worked out by the calculator. The AI\'s answer was %1$s, so its steps contain a mistake.</string>
     <string name="steps_edit">Edit</string>
     <string name="ai_settings">AI settings</string>
     <string name="ai_settings_model">Model</string>

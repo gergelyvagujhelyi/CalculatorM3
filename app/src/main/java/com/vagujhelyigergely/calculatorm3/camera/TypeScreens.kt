@@ -164,6 +164,16 @@ internal fun TypeContent(
     }
 }
 
+/** Under an answer that is the calculator's: what the AI answered instead. */
+@Composable
+internal fun CalculatorCorrection(steps: SolvedSteps) {
+    if (steps.calculated == null) return
+    Text(
+        text = stringResource(R.string.steps_calculator_corrected, steps.answer),
+        style = MaterialTheme.typography.bodyMedium
+    )
+}
+
 /**
  * A step-by-step answer (typed or drawn problem): the problem as the model read it, the answer,
  * and the numbered steps. Use appears only for an answer that's a single number agreeing with the
@@ -225,11 +235,12 @@ internal fun StepsSuccessContent(
                         )
                     }
                     MarkdownLatexText(
-                        text = steps.answer,
+                        text = steps.shownAnswer,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                         textSizeSp = 28f,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    CalculatorCorrection(steps)
                 }
             }
 

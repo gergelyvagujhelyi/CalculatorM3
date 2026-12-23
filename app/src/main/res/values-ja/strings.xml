@@ -106,6 +106,7 @@
     <string name="steps_problem">問題</string>
     <string name="steps_title">途中式</string>
     <string name="steps_not_usable">この答えは1つの数ではないため、電卓に入力できません。</string>
+    <string name="steps_calculator_corrected">電卓で計算した結果です。AIの答えは%1$sだったため、手順に誤りがあります。</string>
     <string name="steps_edit">編集</string>
     <string name="ai_settings">AI設定</string>
     <string name="ai_settings_model">モデル</string>

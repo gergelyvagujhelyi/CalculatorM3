@@ -491,11 +491,23 @@ class AiScreensUiTest {
     }
 
     @Test
-    fun anEquationsAnswerExplainsWhyItCantBeUsedAndOffersEdit() {
+    fun aCorrectedAnswerShowsTheCalculatorsAndSaysWhatTheAiAnswered() {
+        show {
+            StepsSuccessContent(
+                steps = SolvedSteps("96 - 48", "1. 8 - 4 = 4", "4", "48", calculated = "48"),
+                elapsedText = "Solved in 9s", onUse = {}, onEdit = {}, onDismiss = {}
+            )
+        }
+        composeTestRule.onNodeWithText(str(R.string.steps_calculator_corrected, "4")).assertIsDisplayed()
+        button(str(R.string.use_answer, "48")).assertIsDisplayed()
+    }
+
+    @Test
+    fun aFractionExplainsWhyItCantBeUsedAndOffersEdit() {
         var edits = 0
         show {
             StepsSuccessContent(
-                steps = SolvedSteps("3x + 5 = 20", "1. 3x = 15", "x = 5", ""),
+                steps = SolvedSteps("1/2 + 3/4", "1. 2/4 + 3/4 = 5/4", "5/4", ""),
                 elapsedText = "Solved in 9s", onUse = {}, onEdit = { edits++ }, onDismiss = {}
             )
         }

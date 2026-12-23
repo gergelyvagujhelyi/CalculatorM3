@@ -90,14 +90,20 @@ interface MathSolver {
  * A typed problem's parsed step-by-step answer ([SolverPrompts.parseSteps]).
  * [problem]: how the model restated it. [steps]: the working, as Markdown. [answer]: the final
  * answer as written (may be `x = 5` or a fraction). [usableAnswer]: the number for "Use", or ""
- * when the answer isn't a single number that agrees with the working.
+ * when the answer isn't a single number that agrees with the working. [calculated]: the
+ * calculator's own result, set only when the model's [answer] was a different number
+ * ([SolverPrompts.checkedByCalculator]); it's then what is shown and offered.
  */
 data class SolvedSteps(
     val problem: String,
     val steps: String,
     val answer: String,
     val usableAnswer: String,
-)
+    val calculated: String? = null,
+) {
+    /** The answer to show: the calculator's where the model's was wrong. */
+    val shownAnswer: String get() = calculated ?: answer
+}
 
 /** Shared prompts used by all backends. */
 object SolverPrompts {
@@ -191,7 +197,7 @@ object SolverPrompts {
      * Read a [STEPS_SYSTEM_PROMPT] response, or null if it has no `Answer:` line (the caller then
      * shows the raw output to check). Labels may carry Markdown emphasis (`**Answer:**`). With
      * no `Problem:` line the problem is [typed]. The answer is offered for "Use" only if it's a
-     * plain number (no variable, no '=') that [extractAnswer] accepts against the working.
+     * plain number (also as an equation's one solution, "x = 5") that [extractAnswer] accepts against the working.
      */
     fun parseSteps(raw: String, typed: String): SolvedSteps? {
         val lines = raw.trim().lines()
@@ -311,6 +317,16 @@ object SolverPrompts {
     private val exponentE = Regex("(?<=\\d)[eE](?=[+\\-−‐‑﹣－–—]?\\d)")
 
     private fun usableAnswer(working: List<String>, answer: String): String {
+        val candidate = answerNumber(answer) ?: return ""
+        return extractAnswer((working + candidate).joinToString("\n"))
+    }
+
+    // An equation's one solution ("x = 5"): the number is what goes into the calculator. Not
+    // "e = 5", which isn't an unknown here.
+    private val solvedVariable = Regex("^[a-df-zA-DF-Z]\\s*=\\s*(?=\\S)")
+
+    /** The one number [answer] states, as written, or null (a fraction, two solutions, a unit…). */
+    private fun answerNumber(answer: String): String? {
         val bare = answer.replace(answerWrappers, "$1").replace(answerDelimiters, "").trim()
         // The same value written two ways ("\frac{1}{4} or 0.25", "5/4 or 1.25"): the one option
         // that is a number on its own is the answer. Two such ("4 or 5") are a doubt, not an answer.
@@ -321,15 +337,71 @@ object SolverPrompts {
         // which reads "= 20%" as 20. Next to its own value ("50% or 0.5") the value is offered;
         // next to another number ("20% or 0.5") it's a doubt.
         val options = bare.split(alternatives).map { withoutItalics(it.trim().removeSuffix(".").trim()) }
+            // Only a lone solution: "x = 1/2 or x = 3" are two, though just one is a plain number.
+            .let { all -> all.singleOrNull()?.let { listOf(it.replace(solvedVariable, "")) } ?: all }
         val numbers = options.filter(::isWholeNumber)
         val percentages = options.filter(percentAnswer::matches).map { it.replace(percentAnswer, "$1") }
             .filter(::isWholeNumber)
-        val candidate = when {
+        return when {
             numbers.isEmpty() -> percentages.singleOrNull()
             percentages.all { isPercentageOf(it, numbers.first()) } -> numbers.singleOrNull()
             else -> null
-        } ?: return ""
-        return extractAnswer((working + candidate).joinToString("\n"))
+        }
+    }
+
+    /**
+     * [solved] checked by the calculator, when the problem is plain arithmetic: the model reads
+     * "96 - 48" correctly but can still slip in the working and answer 4. [calculate] is the
+     * calculator (null = not plain arithmetic). [typed]: the user's own text, which then decides
+     * what the problem is; blank for a picture, where it's what the model read.
+     *
+     * The same number is offered even if the working seemed to disagree with it; a different one is
+     * replaced by the calculator's ([SolvedSteps.calculated]). Anything else (a word problem, an
+     * equation, a fraction or percentage as the answer) stays as it was.
+     */
+    fun checkedByCalculator(solved: SolvedSteps, typed: String, calculate: (String) -> String?): SolvedSteps {
+        val number = answerNumber(solved.answer)?.takeIf { '%' !in solved.answer }?.let(::extractAnswer)
+            ?.takeIf { it.isNotEmpty() } ?: return solved
+        val expression = plainArithmetic(typed.ifBlank { solved.problem }) ?: return solved
+        val result = calculate(expression) ?: return solved
+        val (ours, models) = (result.toBigDecimalOrNull() ?: return solved) to
+            (number.toBigDecimalOrNull() ?: return solved)
+        return when {
+            sameValue(result, number) -> solved.copy(usableAnswer = number)
+            // Rounded by the model ("3.3" for 10 ÷ 3): not a slip, so it's left alone.
+            models.signum() != 0 && ours.round(java.math.MathContext(models.precision(), java.math.RoundingMode.HALF_UP))
+                .compareTo(models) == 0 -> solved
+            else -> solved.copy(usableAnswer = result, calculated = result)
+        }
+    }
+
+    // What the model writes before the sum ("Solve the subtraction problem 96 - 48."). Only these
+    // words: "Double 3 + 4" isn't 3 + 4.
+    private val arithmeticLeadIn = Regex(
+        "^(?:(?:solve|calculate|evaluate|compute|find|simplify|perform|work|out|what|is|the|following|handwritten|" +
+            "math|mathematical|arithmetic|addition|subtraction|multiplication|division|problem|expression|" +
+            "sum|result|value|answer|of|to)\\b[\\s:]*)+", RegexOption.IGNORE_CASE
+    )
+    private val latexRoot = Regex("\\\\sqrt\\{([^{}]*)\\}")
+    private val latexQuotient = Regex("\\\\[dt]?frac\\{([^{}]*)\\}\\{([^{}]*)\\}")
+    private val latexPower = Regex("\\^\\{([^{}]*)\\}")
+    private val latexTimes = Regex("\\\\times|\\\\cdot|·|(?<=[\\d)!])\\s*[xX]\\s*(?=[\\d(√])")
+    private val questionTail = Regex("[\\s=?.]+$")
+    // Read differently by different people, or by the calculator: "1 1/4" (a mixed number),
+    // "6÷2(3)", "-3^2", "2^3^2", and a power written "2**3".
+    private val ambiguousArithmetic = Regex(
+        "\\d\\s+[\\d.]|[\\d)!π]\\s*[(√π]|[)!π]\\s*\\d|(?:^|[+\\-*/×÷(])\\s*-\\s*[\\d.]+\\s*\\^|\\^\\s*[\\d.]+\\s*\\^|\\*\\*|%"
+    )
+
+    /** The sum in [problem], written for the calculator, or null if it's not clearly just that. */
+    internal fun plainArithmetic(problem: String): String? {
+        val text = problem.replace(answerDelimiters, "").trim().replace(arithmeticLeadIn, "")
+            .replace(minusVariants, "-").replace(dashAsPunctuation, "-")
+            .replace(latexRoot, "√($1)").replace(latexQuotient, "(($1)÷($2))").replace(latexPower, "^($1)")
+            .replace(latexTimes, "×").replace("\\div", "÷")
+            .replace(thousandsSeparator, "")
+            .replace(questionTail, "").trim()
+        return text.takeUnless { it.isEmpty() || ambiguousArithmetic.containsMatchIn(it) }
     }
 
     // A whole answer that is a number and a percent sign, also LaTeX's "\\%" or with a space.
