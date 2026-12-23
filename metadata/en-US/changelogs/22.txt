@@ -1,0 +1,4 @@
+- The calculator now checks the AI's plain arithmetic: if the AI gets a sum wrong, "Use" offers the right result
+- "Use" also works when the AI answers with "x = 5"
+- Newer AI engine: the first AI answer after this update takes about a minute longer, once
+- Long rounded results stay in E notation when you reopen them from history
