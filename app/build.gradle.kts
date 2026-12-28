@@ -157,7 +157,7 @@ dependencies {
     constraints {
         // LiteRT-LM brings in Guava 33.5.0, which has GHSA-xxph-c9ww-hj94. Remove this once it
         // asks for 33.7.2 or later itself.
-        implementation("com.google.guava:guava:33.7.2-android")
+        implementation("com.google.guava:guava:33.8.0-android")
     }
     implementation("androidx.work:work-runtime-ktx:2.12.0")
     // EXIF orientation of scanned photos; the framework android.media.ExifInterface has known
