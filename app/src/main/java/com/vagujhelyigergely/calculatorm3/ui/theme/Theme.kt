@@ -5,11 +5,14 @@ import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.view.WindowCompat
 
 // Material 3 Expressive Purple Palette
@@ -142,7 +145,12 @@ fun CalculatorM3Theme(
     MaterialExpressiveTheme(
         colorScheme = colorScheme,
         motionScheme = MotionScheme.expressive(),
-        typography = Typography(),
-        content = content
-    )
+        typography = Typography()
+    ) {
+        // Always left to right, also on a phone set to a right-to-left language (#167): math and
+        // the keypad are written that way, and the app has no right-to-left translation. Dialogs
+        // and sheets inherit it. A paragraph of Arabic or Hebrew text still reads right to left,
+        // as Text takes its direction from its own letters.
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr, content = content)
+    }
 }

@@ -6,15 +6,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.vagujhelyigergely.calculatorm3.ui.theme.CalculatorM3Theme
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -50,6 +53,21 @@ class CalculatorScreenUiTest {
 
     private fun openHistory() {
         composeTestRule.onNodeWithContentDescription(str(R.string.history)).performClick()
+    }
+
+    // ── Right-to-left languages (#167) ──────────────────────────────────────
+
+    @Test
+    fun rightToLeftPhoneDoesNotMirrorTheKeypad() {
+        launch { content ->
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl, content = content)
+        }
+        fun left(label: String) = composeTestRule.onNode(hasText(label) and hasClickAction())
+            .fetchSemanticsNode().boundsInRoot.left
+        assertTrue("7 is left of 9", left("7") < left("9"))
+        assertTrue("9 is left of ×", left("9") < left("×"))
+        tap("7", "−", "2")
+        displayShows("7 − 2")
     }
 
     // ── History sheet ───────────────────────────────────────────────────────
