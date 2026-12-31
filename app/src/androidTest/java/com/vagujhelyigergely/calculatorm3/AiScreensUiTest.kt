@@ -503,6 +503,23 @@ class AiScreensUiTest {
     }
 
     @Test
+    fun theUseButtonShowsADecimalCommaOnAGermanPhone() {
+        show {
+            val german = android.content.res.Configuration(androidx.compose.ui.platform.LocalConfiguration.current)
+                .apply { setLocale(java.util.Locale.GERMANY) }
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalConfiguration provides german
+            ) {
+                StepsSuccessContent(
+                    steps = SolvedSteps("1000 + 234.5", "1. 1000 + 234.5 = 1234.5", "1,234.5", "1234.5"),
+                    elapsedText = "Solved in 9s", onUse = {}, onEdit = {}, onDismiss = {}
+                )
+            }
+        }
+        button(str(R.string.use_answer, "1234,5")).assertIsDisplayed()
+    }
+
+    @Test
     fun aFractionExplainsWhyItCantBeUsedAndOffersEdit() {
         var edits = 0
         show {

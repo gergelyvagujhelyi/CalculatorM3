@@ -461,6 +461,20 @@ class AiEntryRoutingTest {
         bmp.recycle()
     }
 
+    /** #184: 1.234 is a thousand and something where points group thousands. */
+    @Test
+    fun numbersTypedTheGermanWayReachTheModelPlainAndAreSavedAsTyped() {
+        val solver = FakeSolver().apply { loadGate.complete(Unit) }
+        val vm = open(AiEntry.TYPE, solver)
+        waitFor("the Type screen") { vm.uiState is ScanUiState.Typing }
+        vm.separatorsForTests = NumberSeparators(decimal = ',', grouping = '.')
+        solveTyped(vm, "1.234 + 2,5")
+        waitFor("the history entry") { vm.aiHistory.isNotEmpty() }
+        assertEquals(listOf("1234 + 2.5"), solver.solvedTexts)
+        assertEquals("1.234 + 2,5", vm.aiHistory.single().typedText)
+        assertEquals("1.234 + 2,5", vm.typedProblem)
+    }
+
     @Test
     fun aTypedSolveIsSavedWithItsOutputAndSteps() {
         val solver = FakeSolver().apply { loadGate.complete(Unit) }

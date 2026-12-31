@@ -734,7 +734,8 @@ fun DisplaySection(
         }
     }
 
-    val formatted = formatExpression(displayExpression)
+    val separators = numberSeparators()
+    val formatted = formatExpression(displayExpression, separators)
     // When E notation is active, display differs from raw expression —
     // cursor mapping is invalid, so disable cursor interaction
     val eNotationActive = displayExpression != expression
@@ -776,7 +777,7 @@ fun DisplaySection(
                             horizontalAlignment = Alignment.End
                         ) {
                             Text(
-                                text = formatExpression(entry.expression),
+                                text = formatExpression(entry.expression, separators),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = colorScheme.outline,
                                 textAlign = TextAlign.End,
@@ -785,7 +786,7 @@ fun DisplaySection(
                                 modifier = Modifier.fillMaxWidth()
                             )
                             Text(
-                                text = "= ${formatResultNumber(formatHistoryResult(entry.result))}",
+                                text = "= ${formatResultNumber(formatHistoryResult(entry.result), separators)}",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Medium,
                                 color = colorScheme.onSurfaceVariant,
@@ -812,7 +813,7 @@ fun DisplaySection(
                 exit = fadeOut()
             ) {
                 Text(
-                    text = formatExpression(history),
+                    text = formatExpression(history, separators),
                     style = MaterialTheme.typography.bodyMedium,
                     color = colorScheme.outline,
                     textAlign = TextAlign.End,
@@ -1027,7 +1028,7 @@ fun DisplaySection(
                         CalculatorViewModel.ERROR_OVERFLOW -> stringResource(R.string.error_overflow)
                         else -> stringResource(R.string.error_invalid_operation)
                     }
-                } else "= ${formatResultNumber(result)}",
+                } else "= ${formatResultNumber(result, separators)}",
                 style = MaterialTheme.typography.headlineSmall,
                 color = if (result.startsWith("Error")) colorScheme.error else colorScheme.primary.copy(alpha = 0.65f),
                 fontWeight = FontWeight.Medium,
@@ -1164,7 +1165,8 @@ fun CalcButtonView(
                 )
             } else {
                 Text(
-                    text = button.label,
+                    // The key still enters '.', whatever sign it shows.
+                    text = if (button.label == ".") numberSeparators().decimal.toString() else button.label,
                     fontSize = fontSize,
                     fontWeight = when (button.type) {
                         ButtonType.NUMBER -> FontWeight.Medium
@@ -1223,6 +1225,7 @@ fun HistorySheet(
         )
     }
 
+    val separators = numberSeparators()
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -1325,7 +1328,7 @@ fun HistorySheet(
                                 horizontalAlignment = Alignment.End
                             ) {
                                 Text(
-                                    text = formatExpression(entry.expression),
+                                    text = formatExpression(entry.expression, separators),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = colorScheme.outline,
                                     textAlign = TextAlign.End,
@@ -1333,7 +1336,7 @@ fun HistorySheet(
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = "= ${formatResultNumber(formatHistoryResult(entry.result))}",
+                                    text = "= ${formatResultNumber(formatHistoryResult(entry.result), separators)}",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Medium,
                                     color = colorScheme.onSurface,
@@ -1354,7 +1357,7 @@ private val BINARY_OPERATORS = setOf('+', '×', '÷', '−')
 private fun needsSeparator(indexInIntPart: Int, intPartLength: Int): Boolean =
     indexInIntPart > 0 && (intPartLength - indexInIntPart) % 3 == 0
 
-internal fun formatExpression(expr: String): String {
+internal fun formatExpression(expr: String, separators: NumberSeparators = NumberSeparators.ENGLISH): String {
     val sb = StringBuilder()
     var i = 0
     while (i < expr.length) {
@@ -1366,12 +1369,12 @@ internal fun formatExpression(expr: String): String {
                 while (i < expr.length && expr[i].isDigit()) i++
                 val intPart = expr.substring(intStart, i)
                 for (j in intPart.indices) {
-                    if (needsSeparator(j, intPart.length)) sb.append(',')
+                    if (needsSeparator(j, intPart.length)) sb.append(separators.grouping)
                     sb.append(intPart[j])
                 }
                 // Decimal part (no separators)
                 if (i < expr.length && expr[i] == '.') {
-                    sb.append('.')
+                    sb.append(separators.decimal)
                     i++
                     while (i < expr.length && expr[i].isDigit()) {
                         sb.append(expr[i])
@@ -1400,7 +1403,8 @@ internal fun formatExpression(expr: String): String {
                 i++
             }
             else -> {
-                sb.append(c)
+                // A point not followed by a digit yet ("." or "(.") is still the decimal sign.
+                sb.append(if (c == '.') separators.decimal else c)
                 i++
             }
         }
@@ -1408,17 +1412,18 @@ internal fun formatExpression(expr: String): String {
     return sb.toString()
 }
 
-internal fun formatResultNumber(value: String): String {
-    if (value.isEmpty() || value.startsWith("Error") || value.contains('E') || value.contains('e')) return value
+internal fun formatResultNumber(value: String, separators: NumberSeparators = NumberSeparators.ENGLISH): String {
+    if (value.isEmpty() || value.startsWith("Error")) return value
+    if (value.contains('E') || value.contains('e')) return separators.withDecimalSign(value)
     val negative = value.startsWith("-")
     val abs = if (negative) value.substring(1) else value
     val dotIndex = abs.indexOf('.')
     val intPart = if (dotIndex >= 0) abs.substring(0, dotIndex) else abs
-    if (intPart.length <= 3) return value
-    val rest = if (dotIndex >= 0) abs.substring(dotIndex) else ""
+    if (intPart.length <= 3) return separators.withDecimalSign(value)
+    val rest = if (dotIndex >= 0) separators.withDecimalSign(abs.substring(dotIndex)) else ""
     val formatted = buildString {
         for (j in intPart.indices) {
-            if (needsSeparator(j, intPart.length)) append(',')
+            if (needsSeparator(j, intPart.length)) append(separators.grouping)
             append(intPart[j])
         }
     }
