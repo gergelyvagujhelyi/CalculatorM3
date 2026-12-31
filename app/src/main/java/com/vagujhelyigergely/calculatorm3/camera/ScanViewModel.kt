@@ -21,6 +21,7 @@ import com.vagujhelyigergely.calculatorm3.ai.ModelManager
 import com.vagujhelyigergely.calculatorm3.ai.RecognitionException
 import com.vagujhelyigergely.calculatorm3.ai.ScanQuality
 import com.vagujhelyigergely.calculatorm3.ai.RecognitionResult
+import com.vagujhelyigergely.calculatorm3.ai.PictureSolve
 import com.vagujhelyigergely.calculatorm3.ai.SolvedSteps
 import com.vagujhelyigergely.calculatorm3.ai.SolverPrompts
 import com.vagujhelyigergely.calculatorm3.ai.TextTranslator
@@ -525,6 +526,7 @@ class ScanViewModel(
     fun onDrawingSubmitted() {
         val ink = strokes.toList()
         if (ink.isEmpty()) return
+        val picture = PictureSolve(solver, separators) { calculate(it) }
         startSolve(
             prepareInput = {
                 withContext(Dispatchers.IO) {
@@ -533,8 +535,8 @@ class ScanViewModel(
                     if (it == null) uiState = ScanUiState.Error(appContext.getString(R.string.error_image_process))
                 }
             },
-            solve = { path, onToken -> solver.solveFromImageStepsStreaming(path, onToken) },
-            parseSteps = { raw -> SolverPrompts.parseSteps(raw, "")?.let { SolverPrompts.checkedByCalculator(it, "", calculate) } },
+            solve = { path, onToken -> picture.solve(path, onToken) },
+            parseSteps = { raw -> picture.parse(raw) },
             history = HistoryInput.Drawn(ink),
             cleanup = { path -> path?.let { try { java.io.File(it).delete() } catch (_: Exception) {} } }
         )
@@ -1031,6 +1033,7 @@ class ScanViewModel(
     }
 
     fun onPhotoCaptured(imagePath: String) {
+        val picture = PictureSolve(solver, separators) { calculate(it) }
         startSolve(
             // Apply EXIF rotation + downscale: a full-res photo can blow up the vision pipeline's
             // memory, and the camera stores it sideways with an EXIF orientation tag the model
@@ -1044,8 +1047,8 @@ class ScanViewModel(
             // Step by step, like typed and drawn problems: what it read (with Fix as text), the
             // answer and the working. Measured on the test photos: as accurate as the old
             // single-number prompt, about 15% slower.
-            solve = { path, onToken -> solver.solveFromImageStepsStreaming(path, onToken) },
-            parseSteps = { raw -> SolverPrompts.parseSteps(raw, "")?.let { SolverPrompts.checkedByCalculator(it, "", calculate) } },
+            solve = { path, onToken -> picture.solve(path, onToken) },
+            parseSteps = { raw -> picture.parse(raw) },
             history = HistoryInput.Photo,
             cleanup = { processPath ->
                 // Clean up captured photos
@@ -1071,7 +1074,12 @@ class ScanViewModel(
         startSolve(
             prepareInput = { plain },
             solve = { input, onToken -> solver.solveFromTextStreaming(input, onToken) },
-            parseSteps = { raw -> SolverPrompts.parseSteps(raw, plain)?.let { SolverPrompts.checkedByCalculator(it, plain, calculate) } },
+            parseSteps = { raw ->
+                SolverPrompts.parseSteps(raw, plain)?.let { SolverPrompts.checkedByCalculator(it, plain, calculate) }?.let {
+                    // A sum is shown as typed: "1.234 + 5", restated from "1,234 + 5", would read as 1234.
+                    if (plain != text && SolverPrompts.plainArithmetic(plain)?.let(calculate) != null) it.copy(problem = text) else it
+                }
+            },
             history = HistoryInput.Typed(text),
             cleanup = {}
         )

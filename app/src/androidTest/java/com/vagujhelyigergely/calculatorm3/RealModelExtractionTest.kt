@@ -12,7 +12,7 @@ import com.vagujhelyigergely.calculatorm3.ai.AiModel
 import com.vagujhelyigergely.calculatorm3.ai.LiteRTSolver
 import com.vagujhelyigergely.calculatorm3.ai.ModelManager
 import com.vagujhelyigergely.calculatorm3.ai.RecognitionException
-import com.vagujhelyigergely.calculatorm3.ai.SolverPrompts
+import com.vagujhelyigergely.calculatorm3.ai.PictureSolve
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -45,6 +45,18 @@ class RealModelExtractionTest {
         Case("5!", "120"),
         Case("3 − 10", "-7"),
         Case("1 ÷ 4", "0.25"),
+    )
+
+    /** Written the German way; `numbers=comma` runs these instead (#184). */
+    private val commaCases = listOf(
+        Case("2,5 + 1", "3.5"),
+        Case("1,234 + 5", "6.234"),
+        Case("3,75 − 1,25", "2.5"),
+        Case("0,5 × 4", "2"),
+        Case("1.234 + 1", "1235"),
+        Case("x + 1 = 1.234", "1233"),
+        Case("1.250,5 + 1", "1251.5"),
+        Case("100 − 37", "63"),
     )
 
     /** A clean printed rendering of [text], sized like a prepared scan (longest edge 768 px). */
@@ -84,6 +96,9 @@ class RealModelExtractionTest {
             }
         }
 
+        val comma = args.getString("numbers") == "comma"
+        val cases = if (comma) commaCases else cases
+        val separators = if (comma) NumberSeparators(decimal = ',', grouping = '.') else NumberSeparators.ENGLISH
         val solver = LiteRTSolver()
         val loadStart = System.currentTimeMillis()
         solver.loadModel(manager.modelPath(model))
@@ -95,17 +110,17 @@ class RealModelExtractionTest {
         try {
             for (case in cases) {
                 val path = image(case.shown)
+                val picture = PictureSolve(solver, separators, CalculatorViewModel()::evaluateStandalone)
                 val start = System.currentTimeMillis()
                 // The step-by-step prompt, as the app solves photos; steps=false for the original
                 // single-number prompt, to compare.
                 val steps = args.getString("steps") != "false"
-                val result = if (steps) solver.solveFromImageStepsStreaming(path) { }
+                val result = if (steps) picture.solve(path) { }
                     else solver.solveFromImageStreaming(path) { }
                 val ms = System.currentTimeMillis() - start
                 File(path).delete()
                 val raw = result.getOrNull()?.raw ?: (result.exceptionOrNull() as? RecognitionException)?.rawResponse
-                val answer = if (steps) raw?.let { SolverPrompts.parseSteps(it, "") }
-                    ?.let { SolverPrompts.checkedByCalculator(it, "", CalculatorViewModel()::evaluateStandalone) }?.usableAnswer.orEmpty()
+                val answer = if (steps) raw?.let(picture::parse)?.usableAnswer.orEmpty()
                     else result.getOrNull()?.answer.orEmpty()
                 val outcome = when {
                     answer.isEmpty() -> { declined++; "DECLINED (${result.exceptionOrNull()?.message})" }
