@@ -37,6 +37,8 @@ object InkGlyphs {
         '+' to listOf(listOf(0.05f to 0.5f, 0.55f to 0.5f), listOf(0.3f to 0.25f, 0.3f to 0.75f)),
         '-' to listOf(listOf(0.05f to 0.5f, 0.55f to 0.5f)),
         '*' to listOf(listOf(0.1f to 0.3f, 0.5f to 0.7f), listOf(0.5f to 0.3f, 0.1f to 0.7f)),
+        ',' to listOf(listOf(0.3f to 0.9f, 0.31f to 1.02f, 0.2f to 1.2f)),
+        '.' to listOf(listOf(0.27f to 0.96f, 0.31f to 0.96f, 0.31f to 1f, 0.27f to 1f)),
         '=' to listOf(listOf(0.05f to 0.4f, 0.55f to 0.4f), listOf(0.05f to 0.62f, 0.55f to 0.62f)),
     )
 

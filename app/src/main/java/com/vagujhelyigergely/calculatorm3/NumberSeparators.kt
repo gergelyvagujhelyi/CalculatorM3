@@ -36,6 +36,14 @@ internal data class NumberSeparators(val decimal: Char, val grouping: Char) {
     }
 
     /**
+     * [text] has a number that means something else in English: "1,234" (1.234, not 1234) or,
+     * where points group thousands, "1.234" and "1.234,5". Not "2,5" or "0,125", which can only
+     * be a decimal comma.
+     */
+    fun differsFromEnglish(text: String): Boolean = decimal == ',' &&
+        separatedNumber.findAll(text).any { englishThousands.matches(it.value) || (grouping == '.' && pointGrouped.matches(it.value)) }
+
+    /**
      * An AI [answer] shown with these separators, if it is a single number, also as "x = 2.5",
      * a percentage or in bold or $…$. The AI writes numbers the English way. Anything else (a
      * fraction, a unit, two solutions) is returned as it is.
@@ -56,6 +64,7 @@ internal data class NumberSeparators(val decimal: Char, val grouping: Char) {
         /** Digits joined by single points or commas, as one piece: "1.234,5", "24.12.2026", "3,5,7". */
         private val separatedNumber = Regex("(?<![\\d.,])\\d+(?:[.,]\\d+)+")
         private val pointGrouped = Regex("[1-9]\\d{0,2}(?:\\.\\d{3})+(?:,\\d+)?")
+        private val englishThousands = Regex("[1-9]\\d{0,2},\\d{3}")
         private val decimalComma = Regex("\\d+,\\d+")
 
         /** One English number and at most a variable before it and a percent sign after it. */
