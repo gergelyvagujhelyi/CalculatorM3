@@ -46,6 +46,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.vagujhelyigergely.calculatorm3.R
+import com.vagujhelyigergely.calculatorm3.numberSeparators
 import com.vagujhelyigergely.calculatorm3.ai.SolvedSteps
 
 /**
@@ -137,7 +138,7 @@ internal fun TypeContent(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                text = "= $instantAnswer",
+                                text = "= ${numberSeparators().withDecimalSign(instantAnswer)}",
                                 style = MaterialTheme.typography.headlineSmall
                             )
                         }
@@ -280,7 +281,7 @@ internal fun StepsSuccessContent(
                 }
                 if (steps.usableAnswer.isNotBlank()) {
                     Button(onClick = onUse) {
-                        Text(stringResource(R.string.use_answer, steps.usableAnswer))
+                        Text(stringResource(R.string.use_answer, numberSeparators().withDecimalSign(steps.usableAnswer)))
                     }
                 }
             }

@@ -81,6 +81,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.vagujhelyigergely.calculatorm3.R
+import com.vagujhelyigergely.calculatorm3.numberSeparators
 import com.vagujhelyigergely.calculatorm3.ai.ScanQuality
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -423,7 +424,7 @@ internal fun AiHistoryDetail(
             }
             if (entry.answer.isNotBlank()) {
                 Button(onClick = { onUse(entry.answer) }) {
-                    Text(stringResource(R.string.use_answer, entry.answer))
+                    Text(stringResource(R.string.use_answer, numberSeparators().withDecimalSign(entry.answer)))
                 }
             }
         }

@@ -105,6 +105,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.platform.LocalView
 import com.vagujhelyigergely.calculatorm3.R
+import com.vagujhelyigergely.calculatorm3.numberSeparators
 import com.vagujhelyigergely.calculatorm3.ai.AiModel
 import com.vagujhelyigergely.calculatorm3.ai.ScanQuality
 import kotlinx.coroutines.Dispatchers
@@ -975,7 +976,7 @@ internal fun SuccessContent(
                 Button(onClick = onUse) {
                     Text(
                         text = if (answer.isNotBlank())
-                            stringResource(R.string.use_answer, answer)
+                            stringResource(R.string.use_answer, numberSeparators().withDecimalSign(answer))
                         else stringResource(R.string.use_expression)
                     )
                 }

@@ -192,4 +192,24 @@ class CalculatorScreenUiTest {
         displayShows("12 + 3")
         composeTestRule.onNodeWithTag(CalculatorTestTags.PREVIEW).assertTextEquals("= 15")
     }
+
+    // ── Decimal comma (#184) ────────────────────────────────────────────────
+
+    @Test
+    fun germanPhoneShowsDecimalCommaAndPointGrouping() {
+        launch { content ->
+            val german = Configuration(LocalConfiguration.current).apply { setLocale(java.util.Locale.GERMANY) }
+            CompositionLocalProvider(LocalConfiguration provides german, content = content)
+        }
+        tap("1", "2", "3", "4", ",", "5")
+        displayShows("1.234,5")
+        tap("×", "3")
+        composeTestRule.onNodeWithTag(CalculatorTestTags.PREVIEW).assertTextEquals("= 3.703,5")
+        tap("=")
+        displayShows("3.703,5")
+        composeTestRule.onNodeWithTag(CalculatorTestTags.HISTORY_LABEL).assertTextEquals("1.234,5 × 3 =")
+        // The answer goes on being calculated with, not just shown.
+        tap("+", "1", "=")
+        displayShows("3.704,5")
+    }
 }

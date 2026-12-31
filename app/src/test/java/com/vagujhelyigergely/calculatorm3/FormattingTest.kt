@@ -2,6 +2,7 @@ package com.vagujhelyigergely.calculatorm3
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import java.util.Locale
 
 class FormattingTest {
 
@@ -211,5 +212,52 @@ class FormattingTest {
             val back = mapCursorFromFormatted(raw, formatted)
             assertEquals("Round-trip failed for \"$raw\" at pos=$pos", pos, back)
         }
+    }
+
+    // ── Separators of the phone's language and region (#184) ────────
+
+    private val german = NumberSeparators(decimal = ',', grouping = '.')
+
+    @Test
+    fun `German separators in expressions`() {
+        assertEquals("1.234,56 + 7", formatExpression("1234.56+7", german))
+        assertEquals("1.234.567", formatExpression("1234567", german))
+        assertEquals("0,", formatExpression("0.", german))
+        assertEquals(",", formatExpression(".", german))
+        assertEquals(",5", formatExpression(".5", german))
+        assertEquals("1,5E+31", formatExpression("1.5E+31", german))
+    }
+
+    @Test
+    fun `German separators in results`() {
+        assertEquals("0,125", formatResultNumber("0.125", german))
+        assertEquals("-1.234,5678", formatResultNumber("-1234.5678", german))
+        assertEquals("1,5E+31", formatResultNumber("1.5E+31", german))
+        assertEquals("Error", formatResultNumber("Error", german))
+    }
+
+    @Test
+    fun `cursor mapping holds for every separator`() {
+        val raw = "1234567.89+1234×.5"
+        val german = formatExpression(raw, german)
+        assertEquals(formatExpression(raw).length, german.length)
+        for (cursor in 0..raw.length) {
+            assertEquals(cursor, mapCursorFromFormatted(raw, mapCursorToFormatted(raw, cursor)))
+        }
+        assertEquals("1.234.567,", german.substring(0, mapCursorToFormatted(raw, 8)))
+    }
+
+    @Test
+    fun `separators follow the region`() {
+        assertEquals(NumberSeparators.ENGLISH, NumberSeparators.of(Locale.US))
+        assertEquals(german, NumberSeparators.of(Locale.GERMANY))
+        assertEquals('.', NumberSeparators.of(Locale.forLanguageTag("de-CH")).decimal)
+        assertEquals(',', NumberSeparators.of(Locale.forLanguageTag("hu-HU")).decimal)
+        assertEquals(german, NumberSeparators.of(Locale.forLanguageTag("en-DE")))
+    }
+
+    @Test
+    fun `Arabic decimal sign falls back to English`() {
+        assertEquals(NumberSeparators.ENGLISH, NumberSeparators.of(decimal = '٫', grouping = '٬'))
     }
 }
