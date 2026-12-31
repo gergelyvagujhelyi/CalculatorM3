@@ -6,6 +6,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.vagujhelyigergely.calculatorm3.ai.AiModel
 import com.vagujhelyigergely.calculatorm3.ai.LiteRTSolver
 import com.vagujhelyigergely.calculatorm3.ai.ModelManager
+import com.vagujhelyigergely.calculatorm3.ai.PictureSolve
 import com.vagujhelyigergely.calculatorm3.ai.ScanQuality
 import com.vagujhelyigergely.calculatorm3.ai.SolverPrompts
 import com.vagujhelyigergely.calculatorm3.camera.InkRasterizer
@@ -89,11 +90,68 @@ class RealModelInkTest {
         assertTrue("Replies not in the step format: $unparsed", unparsed.isEmpty())
     }
 
+    // Numbers as written in German: everyday amounts, three decimals, thousands (#184).
+    private val commaCases = listOf(
+        Case("12,50+3,99", "16.49"), Case("2,5*4", "10"), Case("19,99*3", "59.97"),
+        Case("0,75+1,5", "2.25"), Case("7,5-2,25", "5.25"),
+        Case("1,234+5", "6.234"), Case("2,125*2", "4.25"), Case("3,375-1", "2.375"),
+        Case("1.500+250", "1750"), Case("2.400-150", "2250"), Case("12.500+1.500", "14000"),
+        Case("1.250,50+100", "1350.5"),
+    )
+
+    /**
+     * Handwritten decimal commas and thousands points: what "Use" offers after the first pass
+     * alone ("once") and with [PictureSolve]'s second pass ("now"). Only logs, to compare.
+     */
+    @Test
+    fun germanNumbersWithAndWithoutTheSecondPass() = runBlocking<Unit> {
+        assumeTrue("Pass realModel=true, allowDataWrites=true and numbers=comma",
+            args.getString("realModel") == "true" && args.getString("allowDataWrites") == "true" &&
+                args.getString("numbers") == "comma")
+        val model = AiModel.GEMMA4_E2B
+        val manager = ModelManager(context)
+        assumeTrue("Model not in this app's storage", manager.areModelsAvailable(model))
+        val calculate = CalculatorViewModel()::evaluateStandalone
+        fun outcome(usable: String, expected: String) = when {
+            usable.isEmpty() -> "NONE"
+            BigDecimal(usable).compareTo(BigDecimal(expected)) == 0 -> "RIGHT"
+            else -> "WRONG($usable)"
+        }
+        val solver = LiteRTSolver()
+        solver.setVisualTokenBudget(manager.scanQuality.visualTokenBudget)
+        solver.loadModel(manager.modelPath(model))
+        try {
+            commaCases.forEachIndexed { i, case ->
+                val file = InkRasterizer.writeJpeg(InkGlyphs.write(case.written, seed = i), context.cacheDir, 768)!!
+                val picture = PictureSolve(solver, NumberSeparators(decimal = ',', grouping = '.'), calculate)
+                val start = System.currentTimeMillis()
+                var latest = ""
+                var first: String? = null
+                var firstMs = 0L
+                val raw = picture.solve(file.path) {
+                    // An empty output after some text: the second pass starts.
+                    if (it.isEmpty() && latest.isNotEmpty()) { first = latest; firstMs = System.currentTimeMillis() - start }
+                    latest = it
+                }.getOrNull()?.raw.orEmpty()
+                val ms = System.currentTimeMillis() - start
+                file.delete()
+                val once = SolverPrompts.parseSteps(first ?: raw, "")?.let { SolverPrompts.checkedByCalculator(it, "", calculate) }
+                val now = picture.parse(raw)
+                Log.i(TAG, "GERMAN [${case.written}] read '${once?.problem}' once=${outcome(once?.usableAnswer.orEmpty(), case.expected)} " +
+                    "in ${if (first != null) firstMs else ms} ms, now=${outcome(now?.usableAnswer.orEmpty(), case.expected)} in $ms ms, " +
+                    "passes=${if (first != null) 2 else 1}, shown once='${once?.shownAnswer}' now='${now?.shownAnswer}'")
+            }
+        } finally {
+            solver.release()
+        }
+        Log.i(TAG, "GERMAN DONE")
+    }
+
     /** Save the pictures the model sees, for a look by eye (pass saveInk=true). */
     @Test
     fun saveTheRenderedInk() {
         assumeTrue(args.getString("saveInk") == "true")
-        cases.forEachIndexed { i, case ->
+        (if (args.getString("numbers") == "comma") commaCases else cases).forEachIndexed { i, case ->
             val file = InkRasterizer.writeJpeg(InkGlyphs.write(case.written, seed = i), context.cacheDir, 768)!!
             // Cache is internal storage; copy (a rename can't cross into external storage).
             file.copyTo(File(context.getExternalFilesDir(null), "ink_$i.jpg"), overwrite = true)
