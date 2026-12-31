@@ -170,7 +170,7 @@ internal fun TypeContent(
 internal fun CalculatorCorrection(steps: SolvedSteps) {
     if (steps.calculated == null) return
     Text(
-        text = stringResource(R.string.steps_calculator_corrected, steps.answer),
+        text = stringResource(R.string.steps_calculator_corrected, numberSeparators().localizeAnswer(steps.answer)),
         style = MaterialTheme.typography.bodyMedium
     )
 }
@@ -236,7 +236,7 @@ internal fun StepsSuccessContent(
                         )
                     }
                     MarkdownLatexText(
-                        text = steps.shownAnswer,
+                        text = numberSeparators().localizeAnswer(steps.shownAnswer),
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                         textSizeSp = 28f,
                         modifier = Modifier.fillMaxWidth()

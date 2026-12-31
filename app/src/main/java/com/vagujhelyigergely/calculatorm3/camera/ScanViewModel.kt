@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.work.WorkInfo
+import com.vagujhelyigergely.calculatorm3.NumberSeparators
 import com.vagujhelyigergely.calculatorm3.R
 import com.vagujhelyigergely.calculatorm3.ai.AiModel
 import com.vagujhelyigergely.calculatorm3.ai.AnswerTranslator
@@ -296,11 +297,11 @@ class ScanViewModel(
                 // complete English output is saved with the answer, and so is each English reply.
                 val steps = answer.steps?.let { SolverPrompts.parseSteps(answer.output, answer.typedText.orEmpty()) ?: it }
                 val message = SolverPrompts.followUpMessage(
-                    problem = steps?.problem ?: answer.typedText.orEmpty(),
+                    problem = steps?.problem ?: plainNumbers(answer.typedText.orEmpty()),
                     answer = answer.steps?.calculated ?: steps?.answer ?: answer.answer,
                     working = steps?.steps?.takeIf { it.isNotBlank() } ?: answer.output,
                     earlier = answer.followUps.map { it.question to (it.englishReply ?: it.reply) },
-                    question = q
+                    question = plainNumbers(q)
                 )
                 var lastUiMs = 0L
                 val result = solver.followUpStreaming(message) { partial ->
@@ -1064,10 +1065,13 @@ class ScanViewModel(
         val text = problem.trim()
         if (text.isEmpty()) return
         typedProblem = problem
+        // The AI and the calculator's check get plain numbers; the screen and history keep the
+        // problem as it was typed.
+        val plain = plainNumbers(text)
         startSolve(
-            prepareInput = { text },
+            prepareInput = { plain },
             solve = { input, onToken -> solver.solveFromTextStreaming(input, onToken) },
-            parseSteps = { raw -> SolverPrompts.parseSteps(raw, text)?.let { SolverPrompts.checkedByCalculator(it, text, calculate) } },
+            parseSteps = { raw -> SolverPrompts.parseSteps(raw, plain)?.let { SolverPrompts.checkedByCalculator(it, plain, calculate) } },
             history = HistoryInput.Typed(text),
             cleanup = {}
         )
@@ -1382,6 +1386,16 @@ class ScanViewModel(
 
     /** Tests only: pretend the app is in this language (its English name), e.g. "Hungarian". */
     internal var appLanguageNameForTests: String? = null
+
+    /** How the user writes numbers: by the language and region the app is shown in. */
+    private val separators: NumberSeparators get() =
+        separatorsForTests ?: NumberSeparators.of(appContext.resources.configuration.locales[0])
+
+    /** Tests only: pretend the phone uses these separators. */
+    internal var separatorsForTests: NumberSeparators? = null
+
+    /** [text] as typed, with its numbers as the AI and the calculator read them (1.234,5 → 1234.5). */
+    internal fun plainNumbers(text: String): String = separators.toPlain(text)
 
     /** [steps] with its wording translated, or null (keep the English) if that isn't possible. */
     private suspend fun translateSteps(steps: SolvedSteps, pack: TranslationPack): SolvedSteps? {

@@ -107,7 +107,7 @@ private fun entryTitle(entry: AiHistoryEntry): String =
 /** The answer, or how it ended. */
 @Composable
 private fun entryResult(entry: AiHistoryEntry): String = when (entry.outcome) {
-    AiHistoryOutcome.SOLVED -> plain(entry.steps?.shownAnswer ?: entry.answer).ifBlank { entry.answer }
+    AiHistoryOutcome.SOLVED -> plain(numberSeparators().localizeAnswer(entry.steps?.shownAnswer ?: entry.answer)).ifBlank { entry.answer }
     AiHistoryOutcome.CHECK -> stringResource(R.string.ai_history_outcome_check)
     AiHistoryOutcome.FAILED -> stringResource(R.string.ai_history_outcome_failed)
 }
@@ -340,7 +340,7 @@ internal fun AiHistoryDetail(
                     )
                 }
                 if (solved) {
-                    MarkdownLatexText(entry.steps?.shownAnswer ?: entry.answer,
+                    MarkdownLatexText(numberSeparators().localizeAnswer(entry.steps?.shownAnswer ?: entry.answer),
                         color = MaterialTheme.colorScheme.onPrimaryContainer, textSizeSp = 28f,
                         modifier = Modifier.fillMaxWidth())
                     entry.steps?.let { CalculatorCorrection(it) }

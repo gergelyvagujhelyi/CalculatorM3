@@ -346,7 +346,7 @@ fun CameraScanScreen(
                             )
                             is ScanUiState.Typing -> {
                                 val text = viewModel.typedProblem
-                                val instant = remember(text) { instantAnswer(text) }
+                                val instant = remember(text) { instantAnswer(viewModel.plainNumbers(text)) }
                                 TypeContent(
                                     text = text,
                                     onTextChange = { viewModel.updateTypedProblem(it) },

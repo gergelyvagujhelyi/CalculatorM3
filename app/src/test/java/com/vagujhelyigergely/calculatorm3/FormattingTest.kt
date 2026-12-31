@@ -260,4 +260,64 @@ class FormattingTest {
     fun `Arabic decimal sign falls back to English`() {
         assertEquals(NumberSeparators.ENGLISH, NumberSeparators.of(decimal = '٫', grouping = '٬'))
     }
+
+    // ── Numbers typed for the AI ────────────────────────────────────
+
+    private val hungarian = NumberSeparators(decimal = ',', grouping = '\u00A0')
+
+    @Test
+    fun `typed German numbers become plain`() {
+        assertEquals("1234.5", german.toPlain("1.234,5"))
+        assertEquals("1234+1", german.toPlain("1.234+1"))
+        assertEquals("1234567.89 × 2", german.toPlain("1.234.567,89 × 2"))
+        assertEquals("2.5+1", german.toPlain("2,5+1"))
+        assertEquals("4 Hefte zu je 2.50, bitte.", german.toPlain("4 Hefte zu je 2,50, bitte."))
+        assertEquals("Es kostet 1234.50.", german.toPlain("Es kostet 1.234,50."))
+    }
+
+    @Test
+    fun `typed text that is not clearly one number stays`() {
+        for (text in listOf("3,5,7", "3, 5, 7", "24.12.2026", "1,234.5", "0.125", "2.5", "12.3456", "1,234,567", "x = 5")) {
+            assertEquals(text, german.toPlain(text))
+        }
+    }
+
+    @Test
+    fun `a point is not a thousands separator where spaces are`() {
+        assertEquals("1.234", hungarian.toPlain("1.234"))
+        assertEquals("1.234", hungarian.toPlain("1,234"))
+    }
+
+    @Test
+    fun `English typed text stays`() {
+        for (text in listOf("1,234.5", "2,5", "1.234")) assertEquals(text, NumberSeparators.ENGLISH.toPlain(text))
+    }
+
+    @Test
+    fun `typed German numbers reach the calculator right`() {
+        val vm = CalculatorViewModel()
+        assertEquals("1235", vm.evaluateStandalone(german.toPlain("1.234+1")))
+        assertEquals("3.5", vm.evaluateStandalone(german.toPlain("2,5+1")))
+        assertEquals(null, vm.evaluateStandalone(german.toPlain("3,5,7+1")))
+    }
+
+    // ── The AI's answer ─────────────────────────────────────────────
+
+    @Test
+    fun `a single number answer is localized`() {
+        assertEquals("0,25", german.localizeAnswer("0.25"))
+        assertEquals("1.234,5", german.localizeAnswer("1,234.5"))
+        assertEquals("1.500", german.localizeAnswer("**1,500**"))
+        assertEquals("x = -2,5", german.localizeAnswer("\$x = -2.5\$"))
+        assertEquals("12,5%", german.localizeAnswer("12.5\\%"))
+        assertEquals("1\u00A0234,5", hungarian.localizeAnswer("1,234.5"))
+    }
+
+    @Test
+    fun `any other answer stays as the AI wrote it`() {
+        for (answer in listOf("**42**", "x = 5", "\\frac{1}{2}", "0.5 or 1/2", "2.5 km", "0,5", "3, 5", "1.5E+31", "")) {
+            assertEquals(answer, german.localizeAnswer(answer))
+        }
+        assertEquals("1,234.5", NumberSeparators.ENGLISH.localizeAnswer("1,234.5"))
+    }
 }
